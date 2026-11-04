@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 FRAME_SIZE = 64
 HEADER_SIZE = 5
 PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE
@@ -20,6 +20,17 @@ CMD_REBOOT = 0x04
 CMD_REBOOT_BOOTSEL = 0x05
 CMD_GET_SETTINGS = 0x06
 CMD_SET_SETTING = 0x07
+CMD_INJECT = 0x10
+
+INJECT_CONNECT = 1
+INJECT_KEYBOARD = 2
+INJECT_CONSUMER = 3
+INJECT_MOUSE = 4
+INJECT_DISCONNECT = 5
+INJECT_GET = 6
+INJECT_SCHEDULE = 7
+
+DEVICE_KINDS = ["none", "virtual", "classic", "ble"]
 
 EVT_LOG = 0x01
 
@@ -120,7 +131,9 @@ def decode_info(p: bytes) -> Info:
 
 
 STATUS_WORDS = ["uptime_s", "reports_in", "reports_out", "reports_dropped", "cfg_rx",
-                "cfg_tx", "cfg_errors", "events_dropped", "reset_chip_raw", "reset_wd_raw"]
+                "cfg_tx", "cfg_errors", "events_dropped", "reset_chip_raw", "reset_wd_raw",
+                "wakeups", "boot_protocol_sets"]
+STATUS_SIZE = 55
 
 
 @dataclass
@@ -140,10 +153,12 @@ class Status:
 
 
 def decode_status(p: bytes) -> Status:
-    if len(p) < 46:
+    if len(p) < STATUS_SIZE:
         raise DecodeError("len", f"GET_STATUS payload too short ({len(p)})")
-    words = struct.unpack_from("<10I", p, 6)
-    return Status(p[0], p[1], p[2], p[3], p[4], dict(zip(STATUS_WORDS, words)))
+    words = struct.unpack_from(f"<{len(STATUS_WORDS)}I", p, 6)
+    counters = dict(zip(STATUS_WORDS, words))
+    counters["devices"] = p[54]
+    return Status(p[0], p[1], p[2], p[3], p[4], counters)
 
 
 def decode_settings(p: bytes) -> dict:
@@ -166,6 +181,37 @@ def decode_settings(p: bytes) -> dict:
 def encode_setting(name: str, value: int) -> bytes:
     s = SETTINGS_BY_NAME[name]
     return bytes([s.id, s.size]) + int(value).to_bytes(s.size, "little")
+
+
+def inject_connect() -> bytes:
+    return bytes([INJECT_CONNECT])
+
+
+def inject_keyboard(slot: int, mods: int, keys) -> bytes:
+    keys = bytes(keys)
+    if len(keys) > PAYLOAD_MAX - 3:
+        raise ValueError(f"too many keys ({len(keys)})")
+    return bytes([INJECT_KEYBOARD, slot, mods]) + keys
+
+
+def inject_consumer(slot: int, usage: int) -> bytes:
+    return bytes([INJECT_CONSUMER, slot]) + struct.pack("<H", usage)
+
+
+def inject_mouse(slot: int, buttons=0, dx=0, dy=0, wheel=0, pan=0) -> bytes:
+    return bytes([INJECT_MOUSE, slot, buttons]) + struct.pack("<hhbb", dx, dy, wheel, pan)
+
+
+def inject_disconnect(slot: int) -> bytes:
+    return bytes([INJECT_DISCONNECT, slot])
+
+
+def inject_get(slot: int) -> bytes:
+    return bytes([INJECT_GET, slot])
+
+
+def inject_schedule(slot: int, delay_s: int, mods: int, key: int) -> bytes:
+    return bytes([INJECT_SCHEDULE, slot, delay_s, mods, key])
 
 
 @dataclass

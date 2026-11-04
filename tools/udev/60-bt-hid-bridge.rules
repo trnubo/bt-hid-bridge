@@ -14,3 +14,8 @@ SUBSYSTEM=="usb", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="ff01", MODE="0660"
 
 # Running bridge firmware: hidraw nodes for bridgectl (config interface, M1+)
 KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="ff01", MODE="0660", TAG+="uaccess"
+
+# Running bridge firmware: its evdev nodes, so `bridgectl selftest` can grab
+# them (EVIOCGRAB) and keep injected input away from the desktop. Exposes
+# nothing beyond the hidraw rule above.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="ff01", TAG+="uaccess"

@@ -6,7 +6,7 @@ import json
 import signal
 import sys
 
-from . import proto
+from . import keys, proto
 from .client import Client, DeviceError, TimeoutError_
 
 PROTOCOLS = {0: "boot", 1: "report"}
@@ -54,7 +54,7 @@ def cmd_status(c: Client, args) -> int:
              f"reset     {st.reset_reason_name} (chip 0x{st.counters['reset_chip_raw']:08x},"
              f" wd 0x{st.counters['reset_wd_raw']:x})",
              f"uptime    {st.counters['uptime_s']} s"]
-    for k in proto.STATUS_WORDS[1:8]:
+    for k in proto.STATUS_WORDS[1:8] + ["wakeups", "boot_protocol_sets", "devices"]:
         lines.append(f"{k:<17} {st.counters[k]}")
     _out(args, "\n".join(lines), data)
     return 0
@@ -126,6 +126,71 @@ def cmd_logs(c: Client, args) -> int:
     return 0
 
 
+def cmd_inject(c: Client, args) -> int:
+    op = args.op
+    if op == "connect":
+        print(c.inject_connect())
+    elif op == "get":
+        kind, leds = c.inject_get(args.slot)
+        print(f"slot {args.slot}: {kind}, leds 0x{leds:02x}")
+    elif op == "key":
+        c.inject(proto.inject_keyboard(args.slot, keys.modifier_mask(args.mods),
+                                       [keys.key_usage(k) for k in args.keys]))
+    elif op == "consumer":
+        c.inject(proto.inject_consumer(args.slot, keys.consumer_usage(args.usage)))
+    elif op == "mouse":
+        c.inject(proto.inject_mouse(args.slot, args.buttons, args.dx, args.dy,
+                                    args.wheel, args.pan))
+    elif op == "disconnect":
+        c.inject(proto.inject_disconnect(args.slot))
+    elif op == "schedule":
+        c.inject(proto.inject_schedule(args.slot, args.delay, keys.modifier_mask(args.mods),
+                                       keys.key_usage(args.key)))
+        print(f"slot {args.slot} will press {args.key} in {args.delay} s")
+    return 0
+
+
+def cmd_selftest(c: Client, args) -> int:
+    from .evdev_grab import Grab, GrabError, find_event_nodes
+    from .selftest import Failure, Selftest
+    from .transport import PID, VID, open_keyboard_readers
+
+    readers = open_keyboard_readers(args.serial)
+    try:
+        # Keep the injected input away from the desktop for the whole run.
+        with Grab(find_event_nodes(VID, PID, args.serial)):
+            return 0 if Selftest(c, readers).run() else 1
+    except (Failure, GrabError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+
+def _add_inject_parser(sub) -> None:
+    pi = sub.add_parser("inject", help="virtual devices (debug firmware only)")
+    ops = pi.add_subparsers(dest="op", required=True)
+    ops.add_parser("connect", help="create a virtual device; prints its slot")
+    for name, help_text in (("get", "kind and LED state of a slot"),
+                            ("disconnect", "remove a virtual device (releases its keys)")):
+        ops.add_parser(name, help=help_text).add_argument("slot", type=int)
+    pk = ops.add_parser("key", help="set the keys held (none = release all)")
+    pk.add_argument("slot", type=int)
+    pk.add_argument("keys", nargs="*", help="names (a, f13, enter) or usage numbers")
+    pk.add_argument("--mods", default="", help="e.g. lshift+lctrl or 0x02")
+    pc = ops.add_parser("consumer", help="media key (0 = release)")
+    pc.add_argument("slot", type=int)
+    pc.add_argument("usage", help=f"{', '.join(keys.CONSUMER)} or a number")
+    pm = ops.add_parser("mouse", help="buttons and relative motion")
+    pm.add_argument("slot", type=int)
+    for opt in ("buttons", "dx", "dy", "wheel", "pan"):
+        pm.add_argument(f"--{opt}", type=int, default=0)
+    ps = ops.add_parser("schedule", help="press a key after a delay (wakeup tests)")
+    ps.add_argument("slot", type=int)
+    ps.add_argument("delay", type=int, help="seconds, 1..255")
+    ps.add_argument("key")
+    ps.add_argument("--mods", default="")
+    pi.set_defaults(fn=cmd_inject)
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="bridgectl", description=__doc__)
     p.add_argument("--serial", help="USB serial number, when several bridges are attached")
@@ -143,6 +208,10 @@ def build_parser() -> argparse.ArgumentParser:
     pl.set_defaults(fn=cmd_logs)
     sub.add_parser("reboot", help="restart the firmware").set_defaults(fn=cmd_reboot)
     sub.add_parser("bootsel", help="restart into the UF2 bootloader").set_defaults(fn=cmd_reboot)
+    _add_inject_parser(sub)
+    sub.add_parser("selftest", help="check the keyboard pipeline end to end (debug "
+                   "firmware; input is grabbed so it never reaches the desktop)"
+                   ).set_defaults(fn=cmd_selftest)
     return p
 
 
@@ -153,7 +222,7 @@ def main(argv=None, transport=None) -> int:
             from .transport import HidTransport
             transport = HidTransport(serial=args.serial)
         return args.fn(Client(transport), args)
-    except (DeviceError, TimeoutError_, proto.DecodeError) as e:
+    except (DeviceError, TimeoutError_, proto.DecodeError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     except Exception as e:  # transport errors, missing hidapi

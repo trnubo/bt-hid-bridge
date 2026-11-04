@@ -29,7 +29,7 @@ typedef struct {
 #define PROTO_STATUS_WAKEUP_ENABLED (1u << 2)
 #define PROTO_STATUS_LOG_SUBSCRIBED (1u << 3)
 
-#define PROTO_STATUS_SIZE 46u
+#define PROTO_STATUS_SIZE 55u
 
 typedef struct {
     uint8_t flags;
@@ -47,6 +47,9 @@ typedef struct {
     uint32_t events_dropped;
     uint32_t reset_chip_raw;
     uint32_t reset_wd_raw;
+    uint32_t wakeups;            // remote wakeup requests
+    uint32_t boot_protocol_sets; // SET_PROTOCOL(boot) on interface 0
+    uint8_t devices;             // connected devices (Bluetooth and virtual)
 } proto_status_t;
 
 // LOG event: [level][flags][text...]. FLAG_MORE: the line continues in the

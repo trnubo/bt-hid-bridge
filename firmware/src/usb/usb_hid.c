@@ -1,54 +1,46 @@
 // TinyUSB device and HID callbacks: translate into core/app calls only.
+#include "usb/usb_hid.h"
+
 #include <string.h>
 
 #include "app/app.h"
 #include "core/hid_reports.h"
-#include "core/usb_state.h"
 #include "tusb.h"
 
 void tud_mount_cb(void) {
-    usb_state_on_mount(app_usb_state());
+    hub_usb_mount(app_hub());
     app_on_usb_reset();
 }
 
 void tud_umount_cb(void) {
-    usb_state_on_unmount(app_usb_state());
+    hub_usb_unmount(app_hub());
     app_on_usb_reset();
 }
 
 void tud_suspend_cb(bool remote_wakeup_en) {
-    usb_state_on_suspend(app_usb_state(), remote_wakeup_en);
+    hub_usb_suspend(app_hub(), remote_wakeup_en);
+    LOG_INFO("usb suspended, remote wakeup %s", remote_wakeup_en ? "enabled" : "disabled");
 }
 
 void tud_resume_cb(void) {
-    usb_state_on_resume(app_usb_state());
+    hub_usb_resume(app_hub());
+    LOG_INFO("usb resumed");
 }
 
 void tud_hid_set_protocol_cb(uint8_t instance, uint8_t protocol) {
-    (void)usb_state_on_set_protocol(app_usb_state(), instance, protocol);
+    hub_usb_set_protocol(app_hub(), instance, protocol);
+    LOG_INFO("if%u protocol %s", instance, protocol == 0 ? "boot" : "report");
 }
 
-static uint16_t input_report_size(uint8_t instance, uint8_t report_id) {
-    if (instance == HID_ITF_KEYBOARD) return HID_BOOT_KBD_SIZE;
-    if (instance != HID_ITF_EXTENDED) return 0;
-    // TinyUSB writes the report ID itself; sizes here exclude it.
-    switch (report_id) {
-    case HID_REPORT_ID_KEYBOARD: return HID_NKRO_SIZE - 1u;
-    case HID_REPORT_ID_CONSUMER: return HID_CONSUMER_SIZE - 1u;
-    case HID_REPORT_ID_MOUSE: return HID_MOUSE_SIZE - 1u;
-    default: return 0;
-    }
-}
-
-// GET_REPORT(Input): an idle report until M2 tracks real key state.
-// Returning 0 stalls the request (unknown report or not an input report).
+// GET_REPORT(Input): the current state. Returning 0 stalls the request.
 uint16_t tud_hid_get_report_cb(uint8_t instance, uint8_t report_id,
                                hid_report_type_t report_type, uint8_t *buffer,
                                uint16_t reqlen) {
     if (report_type != HID_REPORT_TYPE_INPUT) return 0;
-    uint16_t n = input_report_size(instance, report_id);
+    uint8_t body[HID_REPORT_BODY_MAX];
+    uint16_t n = hub_get_report(app_hub(), instance, report_id, body);
     if (n > reqlen) n = reqlen;
-    memset(buffer, 0, n);
+    memcpy(buffer, body, n);
     return n;
 }
 
@@ -60,7 +52,18 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
         return;
     }
     if (report_type != HID_REPORT_TYPE_OUTPUT) return;
-    if (usb_state_on_led_report(app_usb_state(), instance, report_id, buffer, bufsize)) {
-        app_on_leds_changed();
+    hub_usb_led_report(app_hub(), instance, report_id, buffer, bufsize);
+}
+
+static void send_due(hub_t *hub, uint8_t iface) {
+    hid_report_t rep;
+    if (!tud_hid_n_ready(iface) || !hub_next_report(hub, iface, &rep)) return;
+    if (tud_hid_n_report(iface, rep.report_id, rep.data, rep.len)) {
+        hub_report_sent(hub, &rep);
     }
+}
+
+void usb_hid_task(hub_t *hub) {
+    send_due(hub, HID_ITF_KEYBOARD);
+    send_due(hub, HID_ITF_EXTENDED);
 }

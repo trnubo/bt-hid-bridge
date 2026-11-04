@@ -23,6 +23,7 @@ class FakeDevice:
         self.event_seq = 0
         self.silent = False
         self.log_script = []  # (text, more, skip_seq) events emitted on subscribe
+        self.injected = []
 
     def _event(self, payload, skip=0):
         self.event_seq = (self.event_seq + skip) & 0xFF
@@ -40,7 +41,14 @@ class FakeDevice:
                        b"abc123".ljust(20, b"\0") + b"pico2_w".ljust(16, b"\0"))
         if req.cmd == proto.CMD_GET_STATUS:
             return 0, (bytes([0x0D, 0, 1, 0x02, 6, 0]) +
-                       b"".join(n.to_bytes(4, "little") for n in range(1, 11)))
+                       b"".join(n.to_bytes(4, "little") for n in range(1, 13)) + bytes([2]))
+        if req.cmd == proto.CMD_INJECT:
+            self.injected.append(bytes(req.payload))
+            if req.payload[0] == proto.INJECT_CONNECT:
+                return 0, bytes([3])
+            if req.payload[0] == proto.INJECT_GET:
+                return 0, bytes([1, 0x02])
+            return 0, b""
         if req.cmd == proto.CMD_GET_SETTINGS:
             return 0, self._settings_payload(sorted(self.settings))
         if req.cmd == proto.CMD_SET_SETTING:
@@ -96,6 +104,8 @@ def test_status_json(capsys):
     assert data["protocol_if0"] == "boot" and data["protocol_if1"] == "report"
     assert data["leds"] == ["caps"] and data["reset_reason"] == "software"
     assert data["uptime_s"] == 1 and data["reset_wd_raw"] == 10
+    assert data["wakeups"] == 11 and data["boot_protocol_sets"] == 12
+    assert data["devices"] == 2
 
 
 def test_settings_and_set(capsys):
@@ -158,6 +168,35 @@ def test_logs_ctrl_c_during_read_unsubscribes(capsys):
     assert capsys.readouterr().out.splitlines() == ["hello"]
     assert dev.subscribed is False
     assert signal.SIGINT not in signal.pthread_sigmask(signal.SIG_BLOCK, [])
+
+
+@pytest.mark.parametrize("argv,payload", [
+    (["connect"], "01"),
+    (["key", "3", "a", "f13", "--mods", "lshift+rctrl"], "02031204 68"),
+    (["key", "3"], "020300"),
+    (["key", "3", "0x87"], "02030087"),
+    (["consumer", "3", "volup"], "0303e900"),
+    (["mouse", "3", "--dx", "-300", "--dy", "5", "--buttons", "1"], "040301d4fe05000000"),
+    (["disconnect", "3"], "0503"),
+    (["get", "3"], "0603"),
+    (["schedule", "3", "20", "f13"], "0703140068"),
+])
+def test_inject_commands(argv, payload, capsys):
+    dev = FakeDevice()
+    assert run(dev, "inject", *argv) == 0
+    assert dev.injected == [bytes.fromhex(payload.replace(" ", ""))]
+
+
+def test_inject_output(capsys):
+    assert run(FakeDevice(), "inject", "connect") == 0
+    assert capsys.readouterr().out.strip() == "3"
+    assert run(FakeDevice(), "inject", "get", "3") == 0
+    assert "virtual, leds 0x02" in capsys.readouterr().out
+
+
+def test_inject_unknown_key_is_usage_error(capsys):
+    assert run(FakeDevice(), "inject", "key", "0", "nosuchkey") == 1
+    assert "unknown key" in capsys.readouterr().err
 
 
 def test_events_during_request_are_kept():

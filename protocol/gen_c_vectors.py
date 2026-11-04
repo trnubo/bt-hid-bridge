@@ -51,13 +51,14 @@ def main():
         "typedef struct { const char *name; uint8_t fw[3]; uint16_t build_flags; const char *git;"
         " const char *board; uint8_t payload[59]; size_t len; } tv_info_t;",
         "typedef struct { const char *name; uint8_t flags, protocol_if0, protocol_if1, leds, reset_reason;"
-        " uint32_t words[10]; uint8_t payload[59]; size_t len; } tv_status_t;",
+        " uint32_t words[12]; uint8_t devices; uint8_t payload[59]; size_t len; } tv_status_t;",
         "typedef struct { const char *name; uint8_t force_6kro; uint16_t classic_supervision_ms,"
         " ble_supervision_ms; uint8_t log_level; uint8_t payload[59]; size_t len; } tv_settings_t;",
         "typedef struct { const char *name; uint8_t request[59]; size_t request_len; uint8_t status;"
         " uint8_t echo[59]; size_t echo_len; } tv_set_setting_t;",
         "typedef struct { const char *name; uint8_t level; bool more; const char *text;"
         " uint8_t payload[59]; size_t len; } tv_log_t;",
+        "typedef struct { const char *name; uint8_t request[59]; size_t request_len; uint8_t status; } tv_inject_t;",
         "",
     ]
 
@@ -73,11 +74,12 @@ def main():
         f"{c_str(i['git'])}, {c_str(i['board'])}, {bytes_field(i['payload'])}"
         for i in v["info"]])
     words = ["uptime_s", "reports_in", "reports_out", "reports_dropped", "cfg_rx", "cfg_tx",
-             "cfg_errors", "events_dropped", "reset_chip_raw", "reset_wd_raw"]
+             "cfg_errors", "events_dropped", "reset_chip_raw", "reset_wd_raw", "wakeups",
+             "boot_protocol_sets"]
     emit_array(out, "tv_status_t", "tv_statuses", [
         f"{c_str(s['name'])}, {s['flags']}, {s['protocol_if0']}, {s['protocol_if1']}, "
         f"{s['leds']}, {s['reset_reason']}, "
-        f"{{{', '.join(f'{s[w]}u' for w in words)}}}, {bytes_field(s['payload'])}"
+        f"{{{', '.join(f'{s[w]}u' for w in words)}}}, {s['devices']}, {bytes_field(s['payload'])}"
         for s in v["status"]])
     emit_array(out, "tv_settings_t", "tv_settings", [
         f"{c_str(s['name'])}, {s['values']['force_6kro']}, {s['values']['classic_supervision_ms']}, "
@@ -90,6 +92,10 @@ def main():
         f"{c_str(entry['name'])}, {entry['level']}, {'true' if entry['more'] else 'false'}, "
         f"{c_str(entry['text'])}, {bytes_field(entry['payload'])}"
         for entry in v["log"]])
+
+    emit_array(out, "tv_inject_t", "tv_injects", [
+        f"{c_str(i['name'])}, {bytes_field(i['request'])}, {i['status']}"
+        for i in v["inject"]])
 
     out.append("#endif")
     with open(dst, "w") as f:

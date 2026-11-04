@@ -5,6 +5,7 @@
 #include "app/app.h"
 #include "core/cmd.h"
 #include "core/hid_reports.h"
+#include "core/inject.h"
 #include "core/log_stream.h"
 #include "core/proto_payload.h"
 #include "pico/time.h"
@@ -15,7 +16,7 @@
 #define REBOOT_DELAY_MS 50u    // after the last queued frame has gone out
 #define REBOOT_TIMEOUT_MS 500u // reboot anyway if the host stops reading
 
-static usb_state_t *s_usb;
+static hub_t *s_hub;
 static settings_t *s_settings;
 static app_counters_t *s_counters;
 static frame_queue_t s_fq;
@@ -37,7 +38,8 @@ static void get_info(proto_info_t *info) {
     info->fw_major = BRIDGE_VERSION_MAJOR;
     info->fw_minor = BRIDGE_VERSION_MINOR;
     info->fw_patch = BRIDGE_VERSION_PATCH;
-    info->build_flags = (BRIDGE_ENABLE_RESET_IFACE ? PROTO_BUILD_RESET_IFACE : 0u)
+    info->build_flags = (BRIDGE_ENABLE_RESET_IFACE ? PROTO_BUILD_RESET_IFACE : 0u) |
+                        (BRIDGE_ENABLE_INJECT ? PROTO_BUILD_INJECT : 0u)
 #ifndef NDEBUG
                         | PROTO_BUILD_DEBUG
 #endif
@@ -47,18 +49,22 @@ static void get_info(proto_info_t *info) {
 }
 
 static void get_status(proto_status_t *st) {
-    st->flags = (uint8_t)((s_usb->mounted ? PROTO_STATUS_MOUNTED : 0u) |
-                          (s_usb->suspended ? PROTO_STATUS_SUSPENDED : 0u) |
-                          (s_usb->remote_wakeup_en ? PROTO_STATUS_WAKEUP_ENABLED : 0u) |
+    const usb_state_t *usb = &s_hub->usb;
+    st->flags = (uint8_t)((usb->mounted ? PROTO_STATUS_MOUNTED : 0u) |
+                          (usb->suspended ? PROTO_STATUS_SUSPENDED : 0u) |
+                          (usb->remote_wakeup_en ? PROTO_STATUS_WAKEUP_ENABLED : 0u) |
                           (log_stream_enabled() ? PROTO_STATUS_LOG_SUBSCRIBED : 0u));
-    st->protocol_if0 = s_usb->protocol[HID_ITF_KEYBOARD];
-    st->protocol_if1 = s_usb->protocol[HID_ITF_EXTENDED];
-    st->leds = s_usb->leds;
+    st->protocol_if0 = usb->protocol[HID_ITF_KEYBOARD];
+    st->protocol_if1 = usb->protocol[HID_ITF_EXTENDED];
+    st->leds = usb->leds;
     st->reset_reason = (uint8_t)reset_reason_get();
     st->uptime_s = to_ms_since_boot(get_absolute_time()) / 1000u;
-    st->reports_in = s_counters->reports_in;
-    st->reports_out = s_counters->reports_out;
-    st->reports_dropped = s_counters->reports_dropped;
+    st->reports_in = s_hub->counters.reports_in;
+    st->reports_out = s_hub->counters.reports_out;
+    st->reports_dropped = s_hub->counters.reports_dropped;
+    st->wakeups = s_hub->counters.wakeups;
+    st->boot_protocol_sets = s_hub->counters.boot_protocol_sets;
+    st->devices = (uint8_t)devices_count(&s_hub->devices);
     st->cfg_rx = s_counters->cfg_rx;
     st->cfg_tx = s_counters->cfg_tx;
     st->cfg_errors = s_counters->cfg_errors;
@@ -82,18 +88,32 @@ static void setting_changed(uint8_t id) {
     LOG_INFO("setting %u changed", id);
 }
 
+#if BRIDGE_ENABLE_INJECT
+static inject_t s_inject;
+
+static proto_st_t do_inject(const uint8_t *req, size_t len, uint8_t *resp, size_t *resp_len) {
+    return inject_handle(&s_inject, s_hub, req, len, resp, resp_len, app_now_ms());
+}
+#endif
+
 static const cmd_env_t k_env = {
     .get_info = get_info,
     .get_status = get_status,
     .request_reboot = request_reboot,
     .set_log_subscribed = log_stream_set_enabled,
     .setting_changed = setting_changed,
+#if BRIDGE_ENABLE_INJECT
+    .inject = do_inject,
+#endif
     .settings = NULL, // set in app_config_init
 };
 static cmd_env_t s_env;
 
-void app_config_init(usb_state_t *usb, settings_t *settings, app_counters_t *counters) {
-    s_usb = usb;
+void app_config_init(hub_t *hub, settings_t *settings, app_counters_t *counters) {
+    s_hub = hub;
+#if BRIDGE_ENABLE_INJECT
+    inject_init(&s_inject);
+#endif
     s_settings = settings;
     s_counters = counters;
     fq_init(&s_fq);
@@ -147,6 +167,9 @@ void app_config_task(void) {
     handle_inbox();
     transmit();
     reboot_task();
+#if BRIDGE_ENABLE_INJECT
+    inject_task(&s_inject, s_hub, app_now_ms());
+#endif
 }
 
 void app_config_on_usb_reset(void) {

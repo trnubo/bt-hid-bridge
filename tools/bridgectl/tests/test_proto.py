@@ -45,7 +45,7 @@ def test_status(v):
     s = proto.decode_status(bytes.fromhex(v["payload"]))
     assert (s.flags, s.protocol_if0, s.protocol_if1, s.leds, s.reset_reason) == (
         v["flags"], v["protocol_if0"], v["protocol_if1"], v["leds"], v["reset_reason"])
-    assert s.counters == {k: v[k] for k in proto.STATUS_WORDS}
+    assert s.counters == {k: v[k] for k in proto.STATUS_WORDS + ["devices"]}
 
 
 @pytest.mark.parametrize("v", VECTORS["settings"], ids=lambda v: v["name"])
@@ -69,6 +69,29 @@ def test_log(v):
     assert proto.encode_log(v["level"], v["more"], v["text"]) == payload
     chunk = proto.decode_log(payload)
     assert (chunk.level, chunk.more, chunk.text) == (v["level"], v["more"], v["text"][:57])
+
+
+INJECT_ENCODERS = {
+    "connect": lambda v: proto.inject_connect(),
+    "keyboard": lambda v: proto.inject_keyboard(v["slot"], v["mods"], v["keys"]),
+    "consumer": lambda v: proto.inject_consumer(v["slot"], v["usage"]),
+    "mouse": lambda v: proto.inject_mouse(v["slot"], v["buttons"], v["dx"], v["dy"],
+                                          v["wheel"], v["pan"]),
+    "get": lambda v: proto.inject_get(v["slot"]),
+    "schedule": lambda v: proto.inject_schedule(v["slot"], v["delay_s"], v["mods"], v["key"]),
+    "disconnect": lambda v: proto.inject_disconnect(v["slot"]),
+}
+
+
+@pytest.mark.parametrize("v", [i for i in VECTORS["inject"] if "op" in i],
+                         ids=lambda v: v["name"])
+def test_inject_encoding(v):
+    assert INJECT_ENCODERS[v["op"]](v) == bytes.fromhex(v["request"])
+
+
+def test_inject_keyboard_too_many_keys():
+    with pytest.raises(ValueError):
+        proto.inject_keyboard(0, 0, range(57))
 
 
 def _log_event(seq, text, more=False):

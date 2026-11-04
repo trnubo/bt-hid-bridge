@@ -5,6 +5,8 @@
 #include "pico/stdio.h"
 #include "pico/time.h"
 #include "platform/status_led.h"
+#include "tusb.h"
+#include "usb/usb_hid.h"
 
 // Heartbeat: short blink once a second, so a hung loop is obvious.
 #define LED_PERIOD_MS 1000u
@@ -13,15 +15,27 @@
 static absolute_time_t s_led_next;
 static bool s_led_on;
 
-static usb_state_t s_usb;
+static hub_t s_hub;
 static settings_t s_settings;
 static app_counters_t s_counters;
 
+// Bluetooth adapters push LEDs to real keyboards from M3; virtual devices
+// just record the state (INJECT GET reads it back).
+static void set_device_leds(uint8_t id, uint8_t leds) {
+    LOG_DEBUG("device %u leds 0x%02x", id, leds);
+}
+
+static void remote_wakeup(void) {
+    bool ok = tud_remote_wakeup();
+    LOG_INFO("remote wakeup %s", ok ? "signalled" : "refused by stack");
+}
+
 void app_init(void) {
-    usb_state_init(&s_usb);
     settings_defaults(&s_settings);
     log_set_level((log_level_t)s_settings.log_level);
-    app_config_init(&s_usb, &s_settings, &s_counters);
+    const hub_io_t io = {.set_device_leds = set_device_leds, .remote_wakeup = remote_wakeup};
+    hub_init(&s_hub, &s_settings, &io);
+    app_config_init(&s_hub, &s_settings, &s_counters);
 
     s_led_on = false;
     status_led_set(false);
@@ -40,6 +54,7 @@ static void led_task(void) {
 void app_task(void) {
     led_task();
     app_config_task();
+    usb_hid_task(&s_hub);
 }
 
 void app_log_sink(log_level_t level, const char *line, size_t len) {
@@ -48,16 +63,15 @@ void app_log_sink(log_level_t level, const char *line, size_t len) {
     app_config_log(level, line, len);
 }
 
-usb_state_t *app_usb_state(void) {
-    return &s_usb;
+uint32_t app_now_ms(void) {
+    return to_ms_since_boot(get_absolute_time());
+}
+
+hub_t *app_hub(void) {
+    return &s_hub;
 }
 
 void app_on_usb_reset(void) {
     app_config_on_usb_reset();
-    LOG_INFO("usb %s", s_usb.mounted ? "mounted" : "unmounted");
-}
-
-// Fan-out to keyboards arrives with Bluetooth (M3); log it for now.
-void app_on_leds_changed(void) {
-    LOG_INFO("host LEDs 0x%02x", s_usb.leds);
+    LOG_INFO("usb %s", s_hub.usb.mounted ? "mounted" : "unmounted");
 }

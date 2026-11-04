@@ -33,11 +33,12 @@ size_t proto_status_encode(const proto_status_t *st, uint8_t *out) {
     const uint32_t words[] = {
         st->uptime_s,       st->reports_in, st->reports_out, st->reports_dropped,
         st->cfg_rx,         st->cfg_tx,     st->cfg_errors,  st->events_dropped,
-        st->reset_chip_raw, st->reset_wd_raw,
+        st->reset_chip_raw, st->reset_wd_raw, st->wakeups,     st->boot_protocol_sets,
     };
     for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
         proto_put_u32(out + 6 + 4 * i, words[i]);
     }
+    out[54] = st->devices;
     return PROTO_STATUS_SIZE;
 }
 

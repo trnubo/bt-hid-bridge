@@ -42,7 +42,11 @@ void log_write(log_level_t level, const char *fmt, ...)
 #if BRIDGE_LOG_COMPILE_MIN <= 0
 #define LOG_DEBUG(...) log_write(LOG_LEVEL_DEBUG, __VA_ARGS__)
 #else
-#define LOG_DEBUG(...) ((void)0)
+// Compiled out, but arguments still count as used and are format-checked.
+#define LOG_DEBUG(...)                                                         \
+    do {                                                                       \
+        if (0) log_write(LOG_LEVEL_DEBUG, __VA_ARGS__);                        \
+    } while (0)
 #endif
 #define LOG_INFO(...) log_write(LOG_LEVEL_INFO, __VA_ARGS__)
 #define LOG_WARN(...) log_write(LOG_LEVEL_WARN, __VA_ARGS__)

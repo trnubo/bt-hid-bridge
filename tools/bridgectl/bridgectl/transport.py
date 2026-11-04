@@ -67,3 +67,35 @@ class HidTransport:
 
     def close(self) -> None:
         self._dev.close()
+
+
+class HidrawReader:
+    """Raw input reports from one of the bridge's HID interfaces (selftest)."""
+
+    def __init__(self, path: bytes):
+        self._dev = _hidapi().device()
+        self._dev.open_path(path)
+
+    def read(self, timeout_ms: int) -> bytes | None:
+        data = self._dev.read(64, timeout_ms)
+        return bytes(data) if data else None
+
+    def write(self, data: bytes) -> None:
+        self._dev.write(data)
+
+    def close(self) -> None:
+        self._dev.close()
+
+
+def open_keyboard_readers(serial: str | None = None, vid: int = VID, pid: int = PID) -> dict:
+    """{0: reader, 1: reader} for the boot keyboard and extended interfaces."""
+    found = {}
+    for d in _hidapi().enumerate(vid, pid):
+        if serial and d.get("serial_number") != serial:
+            continue
+        itf = d.get("interface_number")
+        if itf in (0, 1):
+            found.setdefault(itf, set()).add(d["path"])
+    if any(len(found.get(i, ())) != 1 for i in (0, 1)):
+        raise TransportError("need exactly one bridge with interfaces 0 and 1 (use --serial)")
+    return {i: HidrawReader(next(iter(found[i]))) for i in (0, 1)}

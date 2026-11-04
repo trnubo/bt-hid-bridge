@@ -75,9 +75,24 @@ static void test_status(void) {
     for (size_t i = 0; i < TV_STATUSES_COUNT; i++) {
         const tv_status_t *v = &tv_statuses[i];
         proto_status_t st = {
-            v->flags,    v->protocol_if0, v->protocol_if1, v->leds,     v->reset_reason,
-            v->words[0], v->words[1],     v->words[2],     v->words[3], v->words[4],
-            v->words[5], v->words[6],     v->words[7],     v->words[8], v->words[9],
+            .flags = v->flags,
+            .protocol_if0 = v->protocol_if0,
+            .protocol_if1 = v->protocol_if1,
+            .leds = v->leds,
+            .reset_reason = v->reset_reason,
+            .uptime_s = v->words[0],
+            .reports_in = v->words[1],
+            .reports_out = v->words[2],
+            .reports_dropped = v->words[3],
+            .cfg_rx = v->words[4],
+            .cfg_tx = v->words[5],
+            .cfg_errors = v->words[6],
+            .events_dropped = v->words[7],
+            .reset_chip_raw = v->words[8],
+            .reset_wd_raw = v->words[9],
+            .wakeups = v->words[10],
+            .boot_protocol_sets = v->words[11],
+            .devices = v->devices,
         };
         uint8_t out[PROTO_PAYLOAD_MAX];
         TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, proto_status_encode(&st, out), v->name);

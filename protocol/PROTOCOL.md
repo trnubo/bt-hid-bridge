@@ -1,12 +1,16 @@
 # Config protocol
 
-Version **1**. Used by `bridgectl` and (from M7) the WebHID page, over USB
+Version **2**.
+
+Changes from 1: INJECT (0x10); Status gained `wakeups`, `boot_protocol_sets`
+and `devices` (55 bytes). Used by `bridgectl` and (from M7) the WebHID page, over USB
 interface 2 (vendor usage page `0xFF00`, usage `0x01`).
 
 Any change to this file must update `test_vectors.json` in the same commit and
 bump the protocol version if it is not backwards compatible. The firmware
 (`firmware/src/core/proto*.c`, via `tests/test_proto_vectors.c`) and
-`bridgectl` (`tools/bridgectl/tests/test_proto.py`) both test against the vectors.
+`bridgectl` (`tools/bridgectl/tests/test_proto.py`) both test against the vectors. Each `inject` vector is applied to a fresh
+bridge that has one virtual device in slot 0.
 
 ## Transport
 
@@ -58,13 +62,13 @@ On any error the response payload is empty.
 | Id | Name | Request payload | Response payload |
 | --- | --- | --- | --- |
 | 0x01 | GET_INFO | none | Info (42 bytes) |
-| 0x02 | GET_STATUS | none | Status (46 bytes) |
+| 0x02 | GET_STATUS | none | Status (55 bytes) |
 | 0x03 | LOG_SUBSCRIBE | `[enable u8]` (0/1) | none |
 | 0x04 | REBOOT | none | none; reboots ~50 ms after the response is sent |
 | 0x05 | REBOOT_BOOTSEL | none | none; reboots into the UF2 bootloader |
 | 0x06 | GET_SETTINGS | none | Settings list |
 | 0x07 | SET_SETTING | one Settings entry | the stored entry, echoed |
-| 0x10 | INJECT | (M2) | |
+| 0x10 | INJECT | see below; debug builds only | see below |
 | 0x20..0x24 | SCAN_START, SCAN_STOP, PAIR, FORGET, LIST_DEVICES | (M3) | |
 
 Commands with no request payload reject a non-empty one with BAD_LENGTH.
@@ -93,15 +97,18 @@ subscribe again.
 | 4 | 1 | reset reason (below) |
 | 5 | 1 | reserved, 0 |
 | 6 | 4 | uptime, seconds |
-| 10 | 4 | reports_in (from Bluetooth devices and INJECT) |
+| 10 | 4 | reports_in (device reports accepted, from Bluetooth and INJECT) |
 | 14 | 4 | reports_out (HID input reports sent to the host) |
-| 18 | 4 | reports_dropped |
+| 18 | 4 | reports_dropped (reports for an unknown device; keyboard reports with usages above 0x7F while on the NKRO route, which can't carry them) |
 | 22 | 4 | cfg_rx (config output reports received) |
 | 26 | 4 | cfg_tx (config input reports sent) |
 | 30 | 4 | cfg_errors (malformed or overlapping requests) |
 | 34 | 4 | events_dropped (config frames that didn't fit the send queue) |
 | 38 | 4 | raw POWMAN CHIP_RESET at boot |
 | 42 | 4 | raw WATCHDOG REASON at boot |
+| 46 | 4 | wakeups (remote wakeup requests sent to the host) |
+| 50 | 4 | boot_protocol_sets (SET_PROTOCOL(boot) received on interface 0; BIOS diagnostics) |
+| 54 | 1 | devices (connected devices, Bluetooth and virtual) |
 
 Reset reasons: 0 unknown, 1 power-on, 2 brown-out, 3 run-pin, 4 debugger,
 5 watchdog-timeout, 6 software (reboot command, picotool, bootrom),
@@ -123,6 +130,29 @@ Settings are kept in RAM until M3, when they move to the BTstack TLV flash
 store. SET_SETTING errors: UNSUPPORTED for an unknown id, BAD_LENGTH if
 `size` doesn't match the setting or the request length, BAD_VALUE if out of
 range. A failed SET_SETTING leaves the value unchanged.
+
+### INJECT
+
+Compiled only with `BRIDGE_ENABLE_INJECT` (default in Debug builds; GET_INFO
+build flag bit 1). Without it, INJECT returns UNSUPPORTED. It creates virtual
+devices in the same device table as Bluetooth devices and feeds them the same
+way, so the whole keyboard pipeline can be tested over USB. INJECT can only
+drive virtual devices; other slots return BAD_VALUE.
+
+The request payload starts with an op byte:
+
+| Op | Name | Request | Response |
+| --- | --- | --- | --- |
+| 1 | CONNECT | `[1]` | `[slot]`; BUSY when the table is full. The current host LED state is pushed to it |
+| 2 | KEYBOARD | `[2][slot][mods][keys...]` up to 56 keys | none. The full set of keys held now (boot-report semantics, any count); none = all released. Usage 0x01-0x03 keeps the previous keys |
+| 3 | CONSUMER | `[3][slot][usage u16]` | none. 0 = released |
+| 4 | MOUSE | `[4][slot][buttons][dx i16][dy i16][wheel i8][pan i8]` | none |
+| 5 | DISCONNECT | `[5][slot]` | none. Releases everything the device held |
+| 6 | GET | `[6][slot]` | `[kind][leds]`: kind 0 none, 1 virtual, 2 Classic, 3 BLE; leds = state last pushed to the device. Works on any slot |
+| 7 | SCHEDULE | `[7][slot][delay s, 1..255][mods][key]` | none. Presses the key after the delay and releases it 100 ms later, for wakeup and BIOS tests run while the host is asleep or rebooting. One pending schedule; a new one replaces it |
+
+Errors: BAD_LENGTH for a wrong size, BAD_VALUE for an unknown op, a slot that
+isn't a virtual device, or a zero delay.
 
 ## Events
 

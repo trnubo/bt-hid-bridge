@@ -56,6 +56,13 @@ static proto_st_t dispatch(const cmd_env_t *env, const proto_frame_t *req,
         return PROTO_ST_OK;
     case PROTO_CMD_SET_SETTING:
         return do_set_setting(env, req, resp);
+    case PROTO_CMD_INJECT: {
+        if (env->inject == NULL) return PROTO_ST_UNSUPPORTED;
+        size_t n = 0;
+        proto_st_t st = env->inject(req->payload, req->len, resp->payload, &n);
+        resp->len = (uint8_t)n;
+        return st;
+    }
     default:
         return PROTO_ST_UNKNOWN_CMD;
     }

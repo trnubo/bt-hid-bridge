@@ -75,3 +75,17 @@ class Client:
 
     def reboot(self, bootsel: bool = False) -> None:
         self.request(proto.CMD_REBOOT_BOOTSEL if bootsel else proto.CMD_REBOOT)
+
+    # INJECT (debug builds): virtual devices.
+    def inject(self, payload: bytes) -> bytes:
+        return self.request(proto.CMD_INJECT, payload).payload
+
+    def inject_connect(self) -> int:
+        return self.inject(proto.inject_connect())[0]
+
+    def inject_get(self, slot: int) -> tuple:
+        """-> (kind name, leds)"""
+        resp = self.inject(proto.inject_get(slot))
+        kind = resp[0]
+        return (proto.DEVICE_KINDS[kind] if kind < len(proto.DEVICE_KINDS) else str(kind),
+                resp[1])

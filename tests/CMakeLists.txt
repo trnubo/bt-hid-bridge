@@ -52,6 +52,10 @@ bridge_test(test_frame_queue)
 bridge_test(test_log_stream)
 bridge_test(test_usb_state)
 bridge_test(test_cmd)
+bridge_test(test_devices)
+bridge_test(test_kb_merge)
+bridge_test(test_hub)
+bridge_test(test_inject)
 
 # Descriptor check: dump report descriptors, decode with hid-decode, diff
 # against the checked-in expected output (SPEC §8.1).

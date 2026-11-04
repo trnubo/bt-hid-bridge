@@ -22,9 +22,16 @@ endif()
 pico_sdk_init()
 
 option(BRIDGE_ENABLE_RESET_IFACE "Expose the picotool USB reset interface" ON)
+# INJECT (virtual devices for testing) is for debug builds only (SPEC §7).
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(_inject_default ON)
+else()
+    set(_inject_default OFF)
+endif()
+option(BRIDGE_ENABLE_INJECT "Compile the INJECT config command" ${_inject_default})
 set(BRIDGE_USB_PID "0xFF01" CACHE STRING "USB PID (placeholder until allocated by Raspberry Pi)")
 set(BRIDGE_VERSION_MAJOR 0)
-set(BRIDGE_VERSION_MINOR 1)
+set(BRIDGE_VERSION_MINOR 2)
 set(BRIDGE_VERSION_PATCH 0)
 set(BRIDGE_VERSION "${BRIDGE_VERSION_MAJOR}.${BRIDGE_VERSION_MINOR}.${BRIDGE_VERSION_PATCH}")
 
@@ -75,6 +82,7 @@ target_compile_definitions(bridge PRIVATE
     BRIDGE_GIT_HASH="${BRIDGE_GIT_HASH}"
     BRIDGE_USB_PID=${BRIDGE_USB_PID}
     BRIDGE_ENABLE_RESET_IFACE=$<BOOL:${BRIDGE_ENABLE_RESET_IFACE}>
+    BRIDGE_ENABLE_INJECT=$<BOOL:${BRIDGE_ENABLE_INJECT}>
     $<$<CONFIG:Release>:BRIDGE_LOG_COMPILE_MIN=1>
     PICO_DEFAULT_UART_BAUD_RATE=115200
     CYW43_LWIP=0   # poll arch without lwIP: Wi-Fi is never used

@@ -1,0 +1,72 @@
+// The keyboard pipeline: devices in, USB reports out. Bluetooth adapters and
+// INJECT feed devices through hub_connect/hub_keyboard/...; the USB adapter
+// forwards host events and pulls reports with hub_next_report.
+#ifndef CORE_HUB_H
+#define CORE_HUB_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "core/devices.h"
+#include "core/kb_merge.h"
+#include "core/leds.h"
+#include "core/router.h"
+#include "core/settings.h"
+#include "core/usb_state.h"
+
+// Retry interval while the host stays suspended after a wakeup request.
+#define HUB_WAKEUP_RETRY_MS 1000u
+
+typedef struct {
+    leds_push_fn set_device_leds;
+    void (*remote_wakeup)(void);
+} hub_io_t;
+
+typedef struct {
+    uint32_t reports_in;      // device reports accepted
+    uint32_t reports_out;     // HID input reports sent to the host
+    uint32_t reports_dropped; // unknown device; keys > 0x7F on the NKRO route
+    uint32_t wakeups;         // remote wakeup requests
+    uint32_t boot_protocol_sets; // SET_PROTOCOL(boot) on interface 0 (BIOS diagnostics)
+} hub_counters_t;
+
+typedef struct {
+    devices_t devices;
+    usb_state_t usb;
+    router_t router;
+    merged_t merged;
+    const settings_t *settings;
+    hub_io_t io;
+    hub_counters_t counters;
+    bool wakeup_requested;
+    uint32_t wakeup_at_ms;
+} hub_t;
+
+void hub_init(hub_t *h, const settings_t *settings, const hub_io_t *io);
+
+// Devices. Report functions return false (and count a drop) for an unknown id.
+int hub_connect(hub_t *h, dev_kind_t kind);
+bool hub_disconnect(hub_t *h, uint8_t id);
+bool hub_keyboard(hub_t *h, uint8_t id, uint8_t mods, const uint8_t *keys, size_t n,
+                  uint32_t now_ms);
+bool hub_consumer(hub_t *h, uint8_t id, uint16_t usage, uint32_t now_ms);
+bool hub_mouse(hub_t *h, uint8_t id, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel,
+               int8_t pan);
+
+// Host side.
+void hub_usb_mount(hub_t *h);
+void hub_usb_unmount(hub_t *h);
+void hub_usb_suspend(hub_t *h, bool remote_wakeup_en);
+void hub_usb_resume(hub_t *h);
+void hub_usb_set_protocol(hub_t *h, uint8_t iface, uint8_t protocol);
+void hub_usb_led_report(hub_t *h, uint8_t iface, uint8_t report_id, const uint8_t *buf,
+                        size_t len);
+
+// Output.
+bool hub_boot_route(const hub_t *h);
+bool hub_next_report(hub_t *h, uint8_t iface, hid_report_t *out);
+void hub_report_sent(hub_t *h, const hid_report_t *rep);
+uint8_t hub_get_report(const hub_t *h, uint8_t iface, uint8_t report_id, uint8_t *out);
+
+#endif

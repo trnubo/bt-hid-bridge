@@ -3,7 +3,8 @@
 Raspberry Pi Pico 2 W firmware that holds Bluetooth keyboard/mouse links and
 presents a wired USB HID keyboard and mouse to the host. See [SPEC.md](SPEC.md).
 
-Status: **M1** (USB composite device, config protocol, `bridgectl`).
+Status: **M2** (keyboard pipeline with virtual devices: merge, routing, LEDs,
+stuck-key release, remote wakeup; `INJECT` and `bridgectl selftest`).
 
 ## Layout
 
@@ -97,6 +98,16 @@ tests/desc/check_descriptors.sh tests/build/dump_report_desc .venv/bin/hid-decod
 .venv/bin/bridgectl logs            # stream log lines (Ctrl-C to stop)
 .venv/bin/bridgectl settings        # list; change with: bridgectl set NAME VALUE
 .venv/bin/bridgectl reboot          # or: bridgectl bootsel
+```
+
+Debug builds add `INJECT` (virtual devices) for testing without Bluetooth:
+
+```bash
+picotool load -u -v -x -f --vid 0 firmware/build-debug/bridge.uf2
+.venv/bin/bridgectl selftest              # end-to-end pipeline check (input grabbed from the desktop)
+.venv/bin/bridgectl inject connect        # -> slot number
+.venv/bin/bridgectl inject key 0 a --mods lshift   # hold Shift+A; `inject key 0` releases
+.venv/bin/bridgectl inject schedule 0 30 f13       # press later (wakeup / BIOS tests)
 ```
 
 Add `--json` for machine-readable output, `--serial` to pick one of several

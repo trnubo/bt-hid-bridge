@@ -17,6 +17,8 @@ typedef struct {
     void (*set_log_subscribed)(bool on);
     // Called after a setting changed, so the app can apply it.
     void (*setting_changed)(uint8_t id);
+    // INJECT handler; NULL when not compiled in (-> UNSUPPORTED).
+    proto_st_t (*inject)(const uint8_t *req, size_t len, uint8_t *resp, size_t *resp_len);
     settings_t *settings;
 } cmd_env_t;
 

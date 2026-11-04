@@ -42,8 +42,14 @@ void setUp(void) {
     s_info_calls = s_status_calls = s_reboot_calls = s_changed_calls = 0;
     s_reboot_bootsel = s_subscribed = false;
     s_changed_id = 0;
-    s_env = (cmd_env_t){fake_info, fake_status, fake_reboot, fake_subscribe, fake_changed,
-                        &s_settings};
+    s_env = (cmd_env_t){
+        .get_info = fake_info,
+        .get_status = fake_status,
+        .request_reboot = fake_reboot,
+        .set_log_subscribed = fake_subscribe,
+        .setting_changed = fake_changed,
+        .settings = &s_settings,
+    };
 }
 
 void tearDown(void) {
@@ -152,6 +158,30 @@ static void test_unknown_command(void) {
     TEST_ASSERT_EQUAL_UINT8(0, r.len);
 }
 
+static proto_st_t fake_inject(const uint8_t *req, size_t len, uint8_t *resp, size_t *resp_len) {
+    TEST_ASSERT_EQUAL_size_t(2, len);
+    TEST_ASSERT_EQUAL_UINT8(6, req[0]);
+    resp[0] = 0xAB;
+    *resp_len = 1;
+    return PROTO_ST_OK;
+}
+
+static void test_inject_unsupported_without_hook(void) {
+    const uint8_t p[] = {6, 0};
+    proto_frame_t r = run(request(PROTO_CMD_INJECT, 1, p, sizeof p));
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_UNSUPPORTED, r.status);
+    TEST_ASSERT_EQUAL_UINT8(0, r.len);
+}
+
+static void test_inject_passes_through(void) {
+    const uint8_t p[] = {6, 0};
+    s_env.inject = fake_inject;
+    proto_frame_t r = run(request(PROTO_CMD_INJECT, 1, p, sizeof p));
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, r.status);
+    TEST_ASSERT_EQUAL_UINT8(1, r.len);
+    TEST_ASSERT_EQUAL_HEX8(0xAB, r.payload[0]);
+}
+
 static void test_non_request_ignored(void) {
     proto_frame_t req = request(PROTO_CMD_GET_INFO, 1, NULL, 0);
     proto_frame_t resp;
@@ -173,6 +203,8 @@ int main(void) {
     RUN_TEST(test_set_setting_vectors);
     RUN_TEST(test_failed_set_leaves_value);
     RUN_TEST(test_unknown_command);
+    RUN_TEST(test_inject_unsupported_without_hook);
+    RUN_TEST(test_inject_passes_through);
     RUN_TEST(test_non_request_ignored);
     return UNITY_END();
 }
