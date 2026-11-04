@@ -1,5 +1,3 @@
-#include <stdio.h>
-
 #include "app/app.h"
 #include "core/log.h"
 #include "hardware/watchdog.h"
@@ -19,8 +17,8 @@ static uint32_t clock_ms(void) {
 
 static void uart_sink(log_level_t level, const char *line, size_t len) {
     (void)level;
-    fwrite(line, 1, len, stdout);
-    putchar('\n');
+    // Straight to the stdio drivers: fwrite() would sit in newlib's buffer.
+    stdio_put_string(line, (int)len, true, true);
 }
 
 int main(void) {
@@ -28,9 +26,10 @@ int main(void) {
     stdio_init_all();
     log_init(uart_sink, clock_ms);
 
-    LOG_INFO("bt-hid-bridge %s (%s) reset=%s raw=0x%08lx", BRIDGE_VERSION,
+    LOG_INFO("bt-hid-bridge %s (%s) reset=%s chip=0x%08lx wd=0x%lx", BRIDGE_VERSION,
              BRIDGE_GIT_HASH, reset_reason_name(reset_reason_get()),
-             (unsigned long)reset_reason_raw());
+             (unsigned long)reset_reason_raw(),
+             (unsigned long)reset_reason_watchdog_raw());
 
     // Initialises the CYW43 (needed for the LED, later for Bluetooth).
     // Wi-Fi is never enabled.

@@ -19,7 +19,8 @@ typedef enum {
 
 void reset_reason_capture(void);
 reset_reason_t reset_reason_get(void);
-uint32_t reset_reason_raw(void);   // POWMAN CHIP_RESET as read at boot
+uint32_t reset_reason_raw(void);          // POWMAN CHIP_RESET as read at boot
+uint32_t reset_reason_watchdog_raw(void); // WATCHDOG REASON as read at boot
 const char *reset_reason_name(reset_reason_t reason);
 
 #endif

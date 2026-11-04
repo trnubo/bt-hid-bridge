@@ -1,6 +1,7 @@
 #include "platform/reset_reason.h"
 
 #include "hardware/structs/powman.h"
+#include "hardware/structs/watchdog.h"
 #include "hardware/watchdog.h"
 
 #define WATCHDOG_RESET_BITS                                                     \
@@ -11,9 +12,15 @@
 
 static reset_reason_t s_reason;
 static uint32_t s_raw;
+static uint32_t s_watchdog_raw;
 
-static reset_reason_t classify(uint32_t raw, bool watchdog_timeout) {
+// The watchdog REASON register is cleared by power-on/RUN resets, so it is
+// checked first. POWMAN CHIP_RESET is not reset by a watchdog (swcore) reset:
+// after a software reboot it still shows the earlier HAD_POR.
+static reset_reason_t classify(uint32_t raw, uint32_t watchdog_reason,
+                               bool watchdog_timeout) {
     if (watchdog_timeout) return RESET_REASON_WATCHDOG_TIMEOUT;
+    if (watchdog_reason != 0u) return RESET_REASON_SOFTWARE;
     if (raw & POWMAN_CHIP_RESET_HAD_POR_BITS) return RESET_REASON_POWER_ON;
     if (raw & POWMAN_CHIP_RESET_HAD_BOR_BITS) return RESET_REASON_BROWN_OUT;
     if (raw & POWMAN_CHIP_RESET_HAD_RUN_LOW_BITS) return RESET_REASON_RUN_PIN;
@@ -29,7 +36,8 @@ static reset_reason_t classify(uint32_t raw, bool watchdog_timeout) {
 
 void reset_reason_capture(void) {
     s_raw = powman_hw->chip_reset;
-    s_reason = classify(s_raw, watchdog_enable_caused_reboot());
+    s_watchdog_raw = watchdog_hw->reason;
+    s_reason = classify(s_raw, s_watchdog_raw, watchdog_enable_caused_reboot());
 }
 
 reset_reason_t reset_reason_get(void) {
@@ -38,6 +46,10 @@ reset_reason_t reset_reason_get(void) {
 
 uint32_t reset_reason_raw(void) {
     return s_raw;
+}
+
+uint32_t reset_reason_watchdog_raw(void) {
+    return s_watchdog_raw;
 }
 
 const char *reset_reason_name(reset_reason_t reason) {
