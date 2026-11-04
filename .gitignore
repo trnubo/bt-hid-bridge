@@ -1,0 +1,7 @@
+build/
+build-*/
+firmware/build*/
+tests/build*/
+__pycache__/
+*.pyc
+.venv/

@@ -1,0 +1,418 @@
+# SPEC: Pico 2 W Bluetooth-to-USB Keyboard Bridge
+
+This document is the implementation spec for an agent (or human) building the firmware and tools. Read it fully before writing code. Work milestone by milestone (§9); do not start a milestone until the previous one's acceptance criteria pass.
+
+---
+
+## 1. Purpose
+
+Make a Bluetooth keyboard on a PC behave like it does on a Mac: always connected, instantly ready, usable from power-on (BIOS, disk-encryption prompt) and able to wake the machine.
+
+The bridge is a Raspberry Pi Pico 2 W that holds the Bluetooth links and bonds itself and presents a standard **wired USB HID keyboard (and mouse)** to the host. Because the host only sees USB, the bridge works before any OS Bluetooth stack loads, works on machines without Bluetooth, and can wake the host via USB remote wakeup.
+
+Secondary use: carry one Bluetooth keyboard plus the bridge to manage BIOS/console on many machines (repair shops, server rooms, data centres) instead of carrying wired keyboards.
+
+## 2. Scope
+
+### In scope
+- Several Bluetooth HID devices connected at once (target 3–4; final number set by benchmark in M4).
+- Bluetooth Classic (BR/EDR) **and** BLE devices in the same firmware, with multiple stored bonds.
+- Keyboards (boot + NKRO), media/consumer keys, mice.
+- All pairing methods devices ask for: Just Works, passkey entry (bridge displays code, user types it on the keyboard), legacy PIN.
+- USB remote wakeup on any keypress from any device.
+- Configuration and debugging over a vendor HID interface: CLI first, WebHID page later.
+
+### Out of scope (decided)
+- **Wi-Fi.** Never started. The CYW43439 radio is dedicated to Bluetooth.
+- Non-HID Bluetooth profiles (audio, serial, etc.).
+- Boot mouse interface.
+- Passing Bluetooth report descriptors through to USB. The USB descriptor is fixed; Bluetooth input is translated into it.
+
+### Deferred
+- Mouse scroll smoothing and high-resolution scroll (resolution multiplier). See timothyb89/bt2usb.
+
+## 3. Hardware and toolchain
+
+| Item | Choice |
+| --- | --- |
+| Board | Raspberry Pi Pico 2 W (RP2350 + CYW43439). `PICO_BOARD=pico2_w` |
+| SDK | pico-sdk 2.2.x (pin the exact version in the repo) |
+| Bluetooth | BTstack as bundled in pico-sdk (`pico_btstack_classic`, `pico_btstack_ble`, `pico_btstack_cyw43`) |
+| USB | TinyUSB as bundled in pico-sdk (device mode) |
+| Build | CMake + Ninja, Arm GNU Toolchain |
+| Host tests | Host GCC/Clang, CMake/CTest, Unity (or equivalent minimal C test framework) |
+| CLI | Python 3 + `hidapi` (`pip install hidapi`), package name `bridgectl` |
+| Debug | Raspberry Pi Debug Probe (SWD + UART). Logs over UART on GP0/GP1 |
+| Flashing | `picotool` over USB, using the reset interface (§5.7), so the device never needs unplugging. SWD via the Debug Probe as a fallback |
+
+USB IDs: use VID `0x2E8A` with a placeholder PID during development. Before any public release, request a PID through Raspberry Pi's USB PID program (raspberrypi/usb-pid on GitHub).
+
+Do **not** enable USB CDC stdio: we own the USB descriptor. Logs go to UART and to the config interface log stream.
+
+## 4. Architecture
+
+### 4.1 Execution model
+Single-threaded, single core, cooperative:
+
+```c
+for (;;) {
+    cyw43_arch_poll();   // drives BTstack (use pico_cyw43_arch_poll)
+    tud_task();          // TinyUSB device
+    app_task();          // timers, status LED, flush pending reports
+    watchdog_update();
+}
+```
+
+- Use the `pico_cyw43_arch_poll` variant so BTstack callbacks, TinyUSB callbacks and app code all run on the same thread. **No locks are needed and none should be added.**
+- Nothing in the loop may block or busy-wait. All waits are timers (BTstack run-loop timers or `absolute_time_t` checks).
+- Only move to a background/IRQ or dual-core model if profiling shows a real latency problem. Document the decision if it happens.
+
+### 4.2 Layers
+
+```
+            +--------------------------------------+
+            |  app/  (wiring, main loop, config)   |
+            +--------------------------------------+
+               |                |               |
+   +-----------v---+   +--------v-------+   +---v-------------+
+   | bt/ adapters  |   |  core/ (pure)  |   | usb/ adapters   |
+   | BTstack calls |-->| merge, router, |-->| TinyUSB calls,  |
+   | -> core events|   | devices, proto |   | descriptors     |
+   +---------------+   +----------------+   +-----------------+
+```
+
+- **core/** is portable C with **no pico-sdk, BTstack or TinyUSB includes**. It holds all decision logic and is fully unit-tested on the workstation.
+- **bt/** and **usb/** are thin adapters: translate library callbacks into core calls and core outputs into library calls. Keep logic out of them.
+- Core outputs go through a small interface (function pointers or a `core_io` struct) so host tests can capture them.
+
+### 4.3 Repository layout
+
+```
+firmware/
+  CMakeLists.txt
+  src/app/        main.c, app.c, settings.c
+  src/core/       devices.c, kb_merge.c, mouse_merge.c, router.c, leds.c,
+                  proto.c (config protocol codec), log.c, ring.h
+  src/usb/        usb_descriptors.c, usb_hid.c, tusb_config.h
+  src/bt/         bt_gap.c, bt_classic_hid.c, bt_ble_hid.c, bt_pairing.c,
+                  btstack_config.h
+  src/platform/   storage.c, status_led.c, reset_reason.c
+tests/            host unit tests for core/ (CMake + CTest)
+fuzz/             libFuzzer harnesses for parsers
+protocol/         PROTOCOL.md, test_vectors.json (shared by C and Python tests)
+tools/bridgectl/  Python CLI
+web/              WebHID page (M7)
+docs/hw-tests/    manual hardware test checklists, one per milestone
+```
+
+## 5. USB device design
+
+Three HID interfaces plus a vendor reset interface for picotool (§5.7). Interface order matters: the boot keyboard must be interface 0, because some KVMs and BIOSes only use the first interface. The HID layout matches QMK's (verified on a Keychron K10 Pro).
+
+| # | Interface | Report IDs | Endpoints | Contents |
+| --- | --- | --- | --- | --- |
+| 0 | Boot keyboard | None | IN 8 B, bInterval 1 | Subclass 1, protocol 1. Input `[mods][reserved][k1..k6]`; LED output report (via control `SET_REPORT`) |
+| 1 | Extended | Yes | IN 32 B, bInterval 1 | ID 1 NKRO keyboard (+ LED output report), ID 2 consumer, ID 3 mouse |
+| 2 | Config | None | IN 64 B + OUT 64 B | Vendor usage page `0xFF00`, usage `0x01`. Fixed 64-byte input and output reports |
+
+Configuration descriptor sets **Remote Wakeup** in `bmAttributes`.
+
+### 5.1 Report formats
+
+| Report | Bytes |
+| --- | --- |
+| Boot keyboard (iface 0) | `mods, 0x00, k1..k6` (8 bytes) |
+| NKRO (iface 1, ID 1) | `0x01, mods, bitmap[16]` covering usages 0x00–0x7F |
+| Consumer (iface 1, ID 2) | `0x02, usage_lo, usage_hi` |
+| Mouse (iface 1, ID 3) | `0x03, buttons, x_lo, x_hi, y_lo, y_hi, wheel, pan` (x/y int16, wheel/pan int8) |
+
+Validate every descriptor with `hid-decode` (hid-tools) as part of host CI (§8.1).
+
+### 5.2 Keyboard routing (boot vs NKRO)
+
+Every keystroke goes out through **exactly one** interface. The OS treats every keyboard interface as a real keyboard, so sending on both types each key twice.
+
+- Host sends `SET_PROTOCOL(boot)` to interface 0 (a BIOS) → keyboard reports go to interface 0; interface 1 sends no keyboard reports.
+- Otherwise (report protocol, the default after reset) → keyboard reports go to interface 1 as NKRO; interface 0 is silent.
+- Setting `force_6kro` → always use interface 0.
+- Consumer and mouse reports always go to interface 1.
+- Bus reset or re-enumeration → protocol returns to report mode.
+
+Known risk: a BIOS that never sends `SET_PROTOCOL(boot)` would get no keys. `force_6kro` is the workaround; record BIOS test results in `docs/hw-tests/`.
+
+### 5.3 Merging devices
+
+The host sees one keyboard and one mouse regardless of how many Bluetooth devices are connected.
+
+- Keep per-device state: modifiers and pressed keys (NKRO bitmap internally).
+- On any change, recompute the merged state from all devices:
+  - modifiers = OR of all devices
+  - NKRO bitmap = OR of all devices
+  - 6KRO = union of pressed keys; if more than 6, send `0x01` (ErrorRollOver) in all six slots
+- Send only when the merged report changes.
+- Mice: forward movement as it arrives (sum deltas if several arrive before a send), OR the buttons, add wheel/pan.
+- Media keys: per-device current usage; send the most recent press, send 0 when all released.
+
+### 5.4 Stuck-key prevention (required)
+
+A key held when a device drops must be released on the host, or it auto-repeats until the bridge is reset.
+
+- On device disconnect or link loss: clear that device's state, recompute, send the merged report immediately.
+- On USB bus reset or resume: re-send the current merged state.
+- Link loss is only detected after the link supervision timeout. Set short timeouts (configurable; start with ~2 s Classic, ~2 s BLE) and tune in M5.
+
+### 5.5 Lock-key LEDs
+
+- Accept LED output reports from interface 0 and interface 1 (OSes may send to either or both).
+- Store the latest LED state.
+- Fan it out to every connected keyboard: Classic via `SET_REPORT` on the HID control channel, BLE via a write to the output report characteristic.
+- Push the stored state to each keyboard when it **connects or reconnects**.
+
+### 5.6 Remote wakeup
+
+- When USB is suspended, the host has enabled remote wakeup, and a key report arrives from any device: call `tud_remote_wakeup()`.
+- Drop the waking keypress (do not queue it) so no stray character is typed. Its later release is harmless.
+- Keep Bluetooth connectable during USB suspend (§6.4).
+- Expose suspend state and "wakeup enabled by host" in the status command.
+
+### 5.7 picotool reset interface
+
+Include the pico-sdk's USB reset interface as the **last** interface (index 3): vendor class `0xFF` with the reset subclass/protocol from `pico/usb_reset_interface.h`. The SDK's implementation lives in `pico_stdio_usb/reset_interface.c`; we don't use stdio USB, so register an equivalent TinyUSB application class driver ourselves.
+
+This lets picotool reboot the running firmware into BOOTSEL and load new firmware without touching the device:
+
+```bash
+picotool load -u -v -x -f --vid 0 build/bridge.uf2   # -f: force BOOTSEL via the reset interface
+picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
+```
+
+`--vid 0` (with no `--pid`) is required: picotool only auto-detects Raspberry Pi's own PIDs, and `--vid 0` makes it accept any device exposing the reset interface, then follow it into BOOTSEL by serial number. `--vid 0x2E8A --pid <ours>` does not work, because picotool also applies that filter to the BOOTSEL device after the reboot. In `picotool reboot`, `-u` must come before the device-selection options. Add `--ser <serial>` when several Picos are attached.
+
+- Build option `BRIDGE_ENABLE_RESET_IFACE`, default ON.
+- Linux needs a udev rule for non-root picotool access; Windows needs the WinUSB driver bound to this interface (e.g. via Zadig). Document both in the README.
+- Bonds and settings live in a reserved flash region that firmware loads don't touch; verify in M3 that bonds survive an update. Never run `picotool erase` in the normal workflow.
+- The config protocol's `REBOOT_BOOTSEL` stays as a second route.
+
+## 6. Bluetooth design
+
+### 6.1 Stack configuration
+- `ENABLE_CLASSIC` and `ENABLE_BLE` both on.
+- `MAX_NR_HID_HOST_CONNECTIONS`, `MAX_NR_HIDS_CLIENTS`, `MAX_NR_HCI_CONNECTIONS` and the link-key / LE device DB sizes derive from one constant `BRIDGE_MAX_DEVICES` (start at 4).
+- Bonds persist via BTstack's TLV flash storage. App settings use the same TLV store with app-specific tags.
+
+### 6.2 Discovery and pairing
+- Pairing is one device at a time, started explicitly by the config interface (`SCAN_START`).
+- Classic: inquiry, filter by Class of Device major class 0x05 (Peripheral).
+- BLE: scan for advertisements with the HID service UUID (0x1812).
+- Report scan results as events to the CLI; the user picks one with `PAIR`.
+- IO capability **DisplayOnly** (Classic SSP and BLE SM), bonding on, Secure Connections allowed:
+  - Keyboard KeyboardOnly → passkey entry. Emit a `PAIRING_PASSKEY` event with the 6-digit code for the CLI/web page to display.
+  - Keyboard NoInputNoOutput → Just Works.
+  - Legacy PIN request → answer `0000` and emit an event telling the user to type `0000` + Enter.
+- Only HID devices are accepted. Reject other connection attempts.
+
+### 6.3 HID data
+- Classic: BTstack HID host (see `hid_host_demo.c`). M3 uses boot protocol; M6 adds report protocol with report-descriptor parsing for media keys and devices that refuse boot protocol.
+- BLE: BTstack HIDS client (HID over GATT), report mode with the device's report map.
+- All report parsing lives in core/ (pure functions over byte buffers) and is fuzzed.
+
+### 6.4 Connection management
+- Page scan always on (bridge connectable) so bonded Classic keyboards can reconnect by paging it. Not discoverable except while pairing.
+- Accept incoming HID connections from bonded devices.
+- For bonded devices that do not reconnect on their own, the bridge pages them with backoff.
+- Reconnect latency (keypress on an idle keyboard → key typed) is a key metric, measured in M5.
+
+## 7. Config protocol (vendor HID interface)
+
+Defined in `protocol/PROTOCOL.md`; this section is the starting point. CLI and later the WebHID page use the same protocol.
+
+All reports are 64 bytes:
+
+```
+byte 0  type     1=request, 2=response, 3=event
+byte 1  cmd      command or event id
+byte 2  seq      request sequence number, echoed in the response
+byte 3  status   0=ok, else error code (responses only)
+byte 4  len      payload length (0..59)
+byte 5+ payload
+```
+
+Initial commands (M1 unless noted):
+
+| Command | Purpose |
+| --- | --- |
+| `GET_INFO` | Firmware version, git hash, protocol version, board, build flags |
+| `GET_STATUS` | USB state (suspended, protocol per interface, wakeup enabled), LED state, counters (reports in/out, drops), uptime, reset reason |
+| `LOG_SUBSCRIBE` | Stream log lines as events |
+| `REBOOT`, `REBOOT_BOOTSEL` | Restart, or restart into the UF2 bootloader |
+| `GET_SETTINGS`, `SET_SETTING` | e.g. `force_6kro`, supervision timeouts |
+| `INJECT` (debug builds only) | Create a virtual device slot and feed it keyboard/mouse/consumer reports, or disconnect it. Uses the same device table as Bluetooth devices |
+| `SCAN_START`, `SCAN_STOP` (M3) | Discovery; results arrive as `SCAN_RESULT` events |
+| `PAIR`, `FORGET`, `LIST_DEVICES` (M3) | Device management |
+
+Events: `LOG`, `SCAN_RESULT`, `PAIRING_PASSKEY`, `PAIRING_PIN`, `DEVICE_STATE`.
+
+`INJECT` is compiled only when `BRIDGE_ENABLE_INJECT=ON`. It lets the whole keyboard pipeline (merge, routing, LEDs, stuck-key release, wakeup) be tested on real USB before any Bluetooth code exists.
+
+The protocol codec (encode/decode) is in core/ and tested against `protocol/test_vectors.json`. The Python CLI tests use the same vectors.
+
+## 8. Testing
+
+### 8.1 Workstation (no hardware)
+
+Must pass in CI on every change:
+
+- **Firmware build** for `pico2_w` (Release and Debug), with a size report.
+- **Host unit tests** for all of core/: merge (modifiers, NKRO OR, 6KRO rollover), routing (protocol changes, force_6kro, bus reset), stuck-key release on disconnect, LED fan-out and push on connect, wakeup decision (drop waking key), device table, protocol codec, BT report parsers.
+- **Sanitizers**: host tests built with ASan + UBSan.
+- **Fuzzing**: libFuzzer harnesses for every parser that reads radio or host data (BT reports, report descriptors, config protocol frames). Run briefly in CI, longer locally.
+- **Descriptor check**: a host tool dumps the USB report descriptors as bytes; CI decodes them with `hid-decode` and diffs against a checked-in expected output.
+- **CLI tests**: Python unit tests for the codec against shared test vectors, and CLI commands against a fake transport.
+- **Static analysis**: `-Wall -Wextra -Werror -Wshadow -Wconversion` (firmware code, not vendor code), plus clang-tidy or cppcheck.
+
+### 8.2 Real device required
+
+| Area | How |
+| --- | --- |
+| USB enumeration, descriptors as the host sees them | `lsusb -v`, `hid-decode` on `/sys/class/hidraw/hidrawN/device/report_descriptor` |
+| Keyboard pipeline via `INJECT` | `bridgectl selftest`: inject reports, read back from hidraw of interfaces 0 and 1, assert bytes. Semi-automated |
+| Boot protocol in a real BIOS/UEFI, disk-encryption prompt | Manual, per machine; record results |
+| Remote wakeup | Suspend host, inject or press a key, confirm wake. Check Linux `/sys/bus/usb/devices/*/power/wakeup` and Windows Device Manager setting |
+| Pairing methods, bonds surviving power cycles | Real keyboards that need each method |
+| Concurrent connections, Classic + BLE mixed | Real devices; benchmark |
+| Reconnect latency, supervision timeouts, stuck-key on battery pull | Real devices, timed |
+| LED fan-out | Toggle Caps Lock on host, watch keyboards |
+| Power draw in USB suspend | USB power meter |
+| Control traffic (`SET_PROTOCOL`, `SET_REPORT`, wakeup) | `usbmon` + Wireshark |
+
+Recommended hardware-in-the-loop rig (from M3): a second Pico W running arduino-pico `KeyboardBT` (Classic) or `KeyboardBLE`, scripted over its own USB serial, acting as a test keyboard. This makes pairing, reconnect and stuck-key tests repeatable.
+
+### 8.3 Flashing policy
+
+Device time is slow and needs a human, so flash rarely and make every flash count.
+
+- Do as much as possible on the workstation first. A flash is only justified when host tests, sanitizers and the descriptor check all pass **and** the change needs device verification.
+- Batch changes: one flash should cover a set of related changes, not one tweak.
+- Before flashing, write down what this flash will verify (which `docs/hw-tests/` steps, which `selftest` cases).
+- Never flash to find out whether something compiles or to "try" a fix. Reproduce a hardware bug in a host test first where possible, fix it there, then flash once to confirm.
+- Make each flash informative: add logs and `GET_STATUS` counters for the behaviour under test, so one session gives enough data to diagnose a failure.
+- The agent asks the human before starting a hardware session and states the planned flashes and tests.
+- Record each hardware session in the milestone's `docs/hw-tests/` file: firmware git hash, what was tested, results.
+
+### 8.4 Rules for agents on hardware testing
+- **Never claim a device-only behaviour works without a human confirming it.** For each milestone, write `docs/hw-tests/Mx.md` with numbered manual steps and expected results, and ask the human to run it.
+- When a human reports results, record them in that file (date, host OS/machine, pass/fail, notes).
+- Prefer making behaviour observable through `GET_STATUS` counters and the log stream, so failures on hardware can be diagnosed from the CLI.
+
+## 9. Milestones
+
+Each milestone ends with: CI green, `docs/hw-tests/Mx.md` written, human hardware sign-off.
+
+### M0: Skeleton and tooling
+- Repo layout (§4.3), CMake for firmware and host tests, CI pipeline (§8.1).
+- Firmware boots, blinks status LED, logs over UART, enables watchdog, records reset reason.
+- TinyUSB device with only the picotool reset interface (§5.7), so every later flash is done with `picotool load -f --vid 0` without unplugging.
+- **Acceptance:** CI builds firmware and runs an empty host test suite; UF2 boots on a Pico 2 W; a second firmware build loads with `picotool load -u -v -x -f --vid 0` without touching the board.
+
+### M1: USB composite device + config channel + CLI
+- All three HID interfaces with final descriptors (§5); Remote Wakeup bit set.
+- Config protocol (§7): `GET_INFO`, `GET_STATUS`, `LOG_SUBSCRIBE`, `REBOOT`, `REBOOT_BOOTSEL`, settings.
+- `bridgectl` with matching commands plus `bridgectl logs`.
+- **Acceptance:** Linux sees three HID interfaces with expected decoded descriptors; CLI reads info/status and streams logs; `REBOOT_BOOTSEL` enters the bootloader.
+
+### M2: Keyboard pipeline with virtual devices
+- core/: device table, merge, routing, LEDs, stuck-key release, wakeup decision.
+- `INJECT` command; `bridgectl inject` and `bridgectl selftest`.
+- Remote wakeup implemented and tested via injection.
+- **Acceptance:** host tests cover §5.2–5.6; `selftest` passes on Linux; BIOS boot-keyboard test passes on at least one machine; host wakes from suspend on injected key.
+
+### M3: First Bluetooth Classic keyboard
+- BT stack init (Classic + BLE enabled, Wi-Fi never started), discovery, pairing with all methods and events to the CLI, bonds persisted.
+- Classic HID host in boot protocol feeding the device table.
+- Incoming reconnects accepted; LED state pushed on connect.
+- CLI: `scan`, `pair`, `forget`, `devices`.
+- **Acceptance:** a Classic keyboard pairs (with passkey shown in CLI where required), types, survives bridge and keyboard power cycles, and its held key releases when its battery is pulled (within the supervision timeout).
+
+### M4: Multiple devices + BLE
+- BLE HIDS client, scan for HID service.
+- Several devices at once, Classic and BLE mixed.
+- Benchmark connection count and set `BRIDGE_MAX_DEVICES`.
+- **Acceptance:** documented benchmark; at least 3 mixed devices typing concurrently with correct merging; no dropped reports under fast typing (counters stay at zero).
+
+### M5: Wakeup and reconnect hardening
+- Connectable during USB suspend; bridge-initiated paging with backoff for devices that don't reconnect.
+- Measure and tune reconnect latency and supervision timeouts.
+- Measure power draw in suspend.
+- **Acceptance:** documented reconnect latency per device; host wakes reliably from suspend via a real keyboard after the keyboard has gone idle.
+
+### M6: Report protocol, media keys, mice
+- Report-descriptor parser (core/, fuzzed) for Classic devices in report mode and BLE report maps.
+- Consumer keys and mice merged into interface 1.
+- **Acceptance:** media keys work from Classic and BLE keyboards; a Classic and a BLE mouse move the cursor and click.
+
+### M7: WebHID page and offline controls
+- Static web page (Chromium WebHID) implementing the same protocol: status, scan/pair with passkey display, forget, settings, logs.
+- Proposed: a button fallback for machines without a browser (e.g. long-press BOOTSEL to enter pairing for the first HID device found; longer press to forget all bonds). Confirm with the human before building.
+- **Acceptance:** full pairing flow works from the web page with no CLI.
+
+## 10. Embedded coding rules
+
+Size and structure:
+- One responsibility per file; aim for files under ~300 lines and functions under ~40 lines. Split before exceeding.
+- core/ never includes SDK, BTstack or TinyUSB headers.
+- Adapters (bt/, usb/) contain translation only; any `if` about policy belongs in core/.
+
+Memory and timing:
+- No `malloc`/`free` after init. All pools are static and sized from config constants.
+- Never block or `sleep_ms` in the main loop or any callback. Use timers and state machines.
+- Callbacks do the minimum: update core state or record an event, then return.
+- Keep descriptors and lookup tables `const` so they live in flash.
+
+Safety and robustness:
+- Treat every byte from the radio and from the host as untrusted. Bounds-check every length before reading; fuzz every parser.
+- Use fixed-width integer types; no implicit narrowing (enforced by `-Wconversion`).
+- Enable the watchdog; report the reset reason in `GET_STATUS`.
+- Flash writes (bonds, settings) are rare and batched; they stall execution, so never write per keypress.
+- Errors are returned, logged and counted. Never drop data silently: every drop increments a counter visible in `GET_STATUS`.
+
+Observability:
+- Logging with levels; verbose levels compiled out of Release builds. No logging inside the per-report hot path above debug level.
+- Every state machine exposes its current state through `GET_STATUS` or `DEVICE_STATE` events.
+
+Process:
+- Write host tests for core/ before or with the code.
+- Change `protocol/PROTOCOL.md` and the test vectors in the same commit as any protocol change; bump the protocol version.
+- Changes to USB descriptors update the expected `hid-decode` output in the same commit.
+- Small commits, each building and passing tests.
+
+Licensing:
+- BTstack use on Raspberry Pi Pico W/2 W is covered by Raspberry Pi's BTstack licence; keep the BTstack licence notices.
+- QMK is GPL. Use it as a design reference only; do not copy code.
+
+## 11. References
+
+| Reference | Use |
+| --- | --- |
+| BTstack `example/hid_host_demo.c` | Classic HID host starting point |
+| BTstack HIDS client examples (`hog_host_demo.c`) | BLE HID host starting point |
+| pico-examples BTstack poll-mode examples | Poll-mode integration pattern |
+| TinyUSB `examples/device/hid_composite` | Composite HID device starting point |
+| jamescarruthers/bt2usb | Classic keyboards with passkey pairing, 3 devices, WebHID + CLI config (Rust, Pico W) |
+| timothyb89/bt2usb | Hi-res scroll, Magic Trackpad emulation |
+| shahabmokhtari/bluetooth-to-usb-keyboard | Offline pairing UI, BLE bond management |
+| Bluepad32 | Multi-device dual-mode host on Pico W/2 W |
+| jfedor2/hid-remapper | Multi-device merging, web config |
+| kungaa/PC-wake-dongle | USB wake from Bluetooth on Pico 2 W; S5 wake and power notes |
+| QMK + VIA | Boot/NKRO routing, shared endpoint with report IDs, raw HID config, remote wakeup (reference only, GPL) |
+| USB HID 1.11 spec, HID Usage Tables | Descriptor and report formats, boot protocol, ErrorRollOver |
+
+## 12. Linux debugging toolkit
+
+| Tool | Shows |
+| --- | --- |
+| `lsusb -t`, `sudo lsusb -v -d VID:PID` | Interfaces, subclass/protocol, endpoints, Remote Wakeup bit |
+| `hid-decode` (`pip install hid-tools`) on `/sys/class/hidraw/hidrawN/device/report_descriptor` | Decoded report descriptors |
+| `sudo hid-recorder /dev/hidrawN` | Live report bytes |
+| `sudo evtest` | Key events the kernel produced |
+| `modprobe usbmon` + Wireshark | `SET_PROTOCOL`, `SET_REPORT`, wakeup traffic |
+| Keychron K10 Pro (3434:02a0) | Known-good comparison with the same three-interface layout |

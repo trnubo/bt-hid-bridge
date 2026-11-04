@@ -1,0 +1,112 @@
+# bt-hid-bridge
+
+Raspberry Pi Pico 2 W firmware that holds Bluetooth keyboard/mouse links and
+presents a wired USB HID keyboard and mouse to the host. See [SPEC.md](SPEC.md).
+
+Status: **M0** (skeleton and tooling).
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `firmware/` | Firmware (CMake, pico-sdk). `src/core/` is portable and host-tested |
+| `tests/` | Host unit tests for `core/` (Unity, CTest, ASan + UBSan) |
+| `external/` | Submodules: `pico-sdk` (pinned to 2.2.0), `unity` (v2.6.1) |
+| `tools/udev/` | udev rules for non-root picotool / bridgectl access |
+| `docs/hw-tests/` | Manual hardware test checklists, one per milestone |
+
+## Setup (Fedora)
+
+```bash
+sudo dnf install -y arm-none-eabi-gcc-cs arm-none-eabi-gcc-cs-c++ arm-none-eabi-newlib \
+    cmake ninja-build gcc gcc-c++ clang compiler-rt libasan libubsan cppcheck \
+    libusb1-devel pkgconf-pkg-config
+git submodule update --init external/pico-sdk external/unity
+git -C external/pico-sdk submodule update --init lib/btstack lib/cyw43-driver lib/tinyusb lib/lwip
+```
+
+### picotool (with USB support)
+
+The SDK build downloads its own picotool, but without USB support, so it can
+only make UF2 files. Build a USB-capable one once:
+
+```bash
+git clone -b 2.2.0 https://github.com/raspberrypi/picotool.git ~/src/picotool
+cmake -S ~/src/picotool -B ~/src/picotool/build -G Ninja \
+    -DPICO_SDK_PATH=$PWD/external/pico-sdk -DCMAKE_INSTALL_PREFIX=$HOME/.local
+ninja -C ~/src/picotool/build install
+```
+
+### USB permissions
+
+**Linux:** install the udev rule (covers BOOTSEL, the reset interface and, from
+M1, the config hidraw node):
+
+```bash
+sudo cp tools/udev/60-bt-hid-bridge.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+**Windows:** picotool needs the WinUSB driver bound to the bridge's *Reset*
+interface. Use [Zadig](https://zadig.akeo.ie/): Options → List All Devices,
+pick "BT HID Bridge (Interface N)" whose name is *Reset*, select WinUSB,
+Install Driver. Never replace the driver on the HID interfaces.
+
+## Build
+
+```bash
+cmake -S firmware -B firmware/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+ninja -C firmware/build            # -> firmware/build/bridge.uf2, prints size
+```
+
+Options: `-DBRIDGE_ENABLE_RESET_IFACE=OFF`, `-DBRIDGE_USB_PID=0x....`.
+
+## Host tests
+
+```bash
+CC=clang cmake -S tests -B tests/build -G Ninja    # ASan + UBSan on by default
+ninja -C tests/build && ctest --test-dir tests/build --output-on-failure
+```
+
+## Flashing
+
+First time only: hold BOOTSEL while plugging in, then copy
+`firmware/build/bridge.uf2` to the `RP2350` drive (or `picotool load -v -x`).
+
+After that, never unplug: picotool uses the firmware's reset interface.
+
+```bash
+picotool load -u -v -x -f --vid 0 firmware/build/bridge.uf2   # update running firmware
+picotool reboot -u -f --vid 0                                  # reboot into BOOTSEL
+picotool info -f --vid 0                                       # show what's running
+```
+
+`--vid 0` is required: picotool only auto-detects Raspberry Pi's own PIDs, and
+`--vid 0` (with no `--pid`) makes it accept any device exposing the reset
+interface, then follow it into BOOTSEL by serial number. Don't pass
+`--vid 0x2e8a --pid 0xff01`: picotool applies that filter to the BOOTSEL device
+too and loses it after the reboot. With several Picos attached, add
+`--ser <serial>`. In `picotool reboot`, device-selection options (`-f`,
+`--vid`) must come after `-u`.
+
+Bonds and settings (from M3) live in a reserved flash region that loads do not
+touch. Never run `picotool erase` in the normal workflow.
+
+## Logs
+
+UART0 on GP0 (TX) / GP1 (RX), 115200 8N1. With the Raspberry Pi Debug Probe:
+
+```bash
+picocom -b 115200 /dev/ttyACM0
+```
+
+## USB IDs
+
+VID `0x2E8A` with placeholder PID `0xFF01` during development. Request a real
+PID through Raspberry Pi's USB PID programme (raspberrypi/usb-pid) before any
+public release.
+
+## Licensing
+
+BTstack use on Raspberry Pi Pico W / Pico 2 W is covered by Raspberry Pi's
+BTstack licence; keep the BTstack licence notices.

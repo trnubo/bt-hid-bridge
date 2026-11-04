@@ -1,0 +1,16 @@
+# bt-hid-bridge: non-root access for picotool and bridgectl.
+# Install:
+#   sudo cp tools/udev/60-bt-hid-bridge.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#
+# PID ff01 is a development placeholder (see firmware/CMakeLists.txt,
+# BRIDGE_USB_PID). Update this file if it changes.
+
+# RP2350 in BOOTSEL (picotool load/reboot/info)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000f", MODE="0660", TAG+="uaccess"
+
+# Running bridge firmware: reset interface (picotool -f) via libusb
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="ff01", MODE="0660", TAG+="uaccess"
+
+# Running bridge firmware: hidraw nodes for bridgectl (config interface, M1+)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="ff01", MODE="0660", TAG+="uaccess"
