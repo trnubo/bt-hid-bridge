@@ -1,0 +1,37 @@
+// Runtime settings, read and written over the config protocol.
+// RAM only in M1; persisted in the BTstack TLV store from M3.
+#ifndef CORE_SETTINGS_H
+#define CORE_SETTINGS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "core/proto.h"
+
+typedef enum {
+    SETTING_FORCE_6KRO = 1,             // u8 0/1
+    SETTING_CLASSIC_SUPERVISION_MS = 2, // u16 ms
+    SETTING_BLE_SUPERVISION_MS = 3,     // u16 ms
+    SETTING_LOG_LEVEL = 4,              // u8 log_level_t (UART and log stream)
+} setting_id_t;
+
+typedef struct {
+    uint8_t force_6kro;
+    uint16_t classic_supervision_ms;
+    uint16_t ble_supervision_ms;
+    uint8_t log_level;
+} settings_t;
+
+void settings_defaults(settings_t *s);
+
+// Value is little-endian, `len` must equal the setting's size.
+proto_st_t settings_set(settings_t *s, uint8_t id, const uint8_t *value, size_t len);
+
+// Encodes one entry as [id][size][value LE]. Returns bytes written, 0 if
+// `id` is unknown or `cap` too small.
+size_t settings_encode_one(const settings_t *s, uint8_t id, uint8_t *out, size_t cap);
+
+// Encodes every setting, in id order (GET_SETTINGS payload).
+size_t settings_encode_all(const settings_t *s, uint8_t *out, size_t cap);
+
+#endif

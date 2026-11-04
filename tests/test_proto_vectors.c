@@ -1,0 +1,132 @@
+// Codec checks against protocol/test_vectors.json (shared with bridgectl).
+#include <string.h>
+
+#include "core/proto.h"
+#include "core/proto_payload.h"
+#include "core/settings.h"
+#include "test_vectors.h"
+#include "unity.h"
+
+void setUp(void) {
+}
+
+void tearDown(void) {
+}
+
+static void test_protocol_version_matches(void) {
+    TEST_ASSERT_EQUAL_UINT(PROTO_VERSION, TV_PROTOCOL_VERSION);
+}
+
+static void test_frames_decode(void) {
+    for (size_t i = 0; i < TV_FRAMES_COUNT; i++) {
+        const tv_frame_t *v = &tv_frames[i];
+        proto_frame_t f;
+        TEST_ASSERT_EQUAL_MESSAGE(PROTO_OK, proto_decode(v->bytes, v->bytes_len, &f), v->name);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(v->type, f.type, v->name);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(v->cmd, f.cmd, v->name);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(v->seq, f.seq, v->name);
+        TEST_ASSERT_EQUAL_UINT8_MESSAGE(v->status, f.status, v->name);
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(v->payload_len, f.len, v->name);
+        if (v->payload_len > 0) {
+            TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, f.payload, v->payload_len, v->name);
+        }
+    }
+}
+
+static void test_frames_encode(void) {
+    for (size_t i = 0; i < TV_FRAMES_COUNT; i++) {
+        const tv_frame_t *v = &tv_frames[i];
+        proto_frame_t f = {.type = v->type, .cmd = v->cmd, .seq = v->seq,
+                           .status = v->status, .len = (uint8_t)v->payload_len};
+        memcpy(f.payload, v->payload, v->payload_len);
+        uint8_t out[PROTO_FRAME_SIZE];
+        proto_encode(&f, out);
+        TEST_ASSERT_EQUAL_size_t(PROTO_FRAME_SIZE, v->bytes_len);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->bytes, out, PROTO_FRAME_SIZE, v->name);
+    }
+}
+
+static proto_err_t expected_err(const char *name) {
+    if (strcmp(name, "short") == 0) return PROTO_ERR_SHORT;
+    if (strcmp(name, "type") == 0) return PROTO_ERR_TYPE;
+    return PROTO_ERR_LEN;
+}
+
+static void test_decode_errors(void) {
+    for (size_t i = 0; i < TV_DECODE_ERRORS_COUNT; i++) {
+        const tv_decode_error_t *v = &tv_decode_errors[i];
+        proto_frame_t f;
+        TEST_ASSERT_EQUAL_MESSAGE(expected_err(v->error), proto_decode(v->bytes, v->len, &f),
+                                  v->name);
+    }
+}
+
+static void test_info(void) {
+    for (size_t i = 0; i < TV_INFOS_COUNT; i++) {
+        const tv_info_t *v = &tv_infos[i];
+        proto_info_t info = {v->fw[0], v->fw[1], v->fw[2], v->build_flags, v->git, v->board};
+        uint8_t out[PROTO_PAYLOAD_MAX];
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, proto_info_encode(&info, out), v->name);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+}
+
+static void test_status(void) {
+    for (size_t i = 0; i < TV_STATUSES_COUNT; i++) {
+        const tv_status_t *v = &tv_statuses[i];
+        proto_status_t st = {
+            v->flags,    v->protocol_if0, v->protocol_if1, v->leds,     v->reset_reason,
+            v->words[0], v->words[1],     v->words[2],     v->words[3], v->words[4],
+            v->words[5], v->words[6],     v->words[7],     v->words[8], v->words[9],
+        };
+        uint8_t out[PROTO_PAYLOAD_MAX];
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, proto_status_encode(&st, out), v->name);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+}
+
+static void test_settings_encode(void) {
+    for (size_t i = 0; i < TV_SETTINGS_COUNT; i++) {
+        const tv_settings_t *v = &tv_settings[i];
+        settings_t s = {v->force_6kro, v->classic_supervision_ms, v->ble_supervision_ms,
+                        v->log_level};
+        uint8_t out[PROTO_PAYLOAD_MAX];
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, settings_encode_all(&s, out, sizeof out),
+                                         v->name);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+}
+
+static void test_settings_defaults_match_vector(void) {
+    settings_t s;
+    settings_defaults(&s);
+    const tv_settings_t *v = &tv_settings[0]; // "defaults"
+    TEST_ASSERT_EQUAL_STRING("defaults", v->name);
+    uint8_t out[PROTO_PAYLOAD_MAX];
+    TEST_ASSERT_EQUAL_size_t(v->len, settings_encode_all(&s, out, sizeof out));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(v->payload, out, v->len);
+}
+
+static void test_log(void) {
+    for (size_t i = 0; i < TV_LOGS_COUNT; i++) {
+        const tv_log_t *v = &tv_logs[i];
+        uint8_t out[PROTO_PAYLOAD_MAX];
+        size_t n = proto_log_encode(v->level, v->more, v->text, strlen(v->text), out);
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, n, v->name);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+}
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_protocol_version_matches);
+    RUN_TEST(test_frames_decode);
+    RUN_TEST(test_frames_encode);
+    RUN_TEST(test_decode_errors);
+    RUN_TEST(test_info);
+    RUN_TEST(test_status);
+    RUN_TEST(test_settings_encode);
+    RUN_TEST(test_settings_defaults_match_vector);
+    RUN_TEST(test_log);
+    return UNITY_END();
+}

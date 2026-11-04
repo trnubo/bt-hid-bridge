@@ -1,0 +1,271 @@
+{
+ "protocol_version": 1,
+ "frames": [
+  {
+   "name": "get_info request",
+   "type": 1,
+   "cmd": 1,
+   "seq": 7,
+   "status": 0,
+   "payload": "",
+   "bytes": "01010700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "set_setting classic supervision 2000",
+   "type": 1,
+   "cmd": 7,
+   "seq": 42,
+   "status": 0,
+   "payload": "0202d007",
+   "bytes": "01072a00040202d00700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "get_settings response (defaults)",
+   "type": 2,
+   "cmd": 6,
+   "seq": 3,
+   "status": 0,
+   "payload": "0101000202d0070302d007040101",
+   "bytes": "020603000e0101000202d0070302d007040101000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "unknown command response",
+   "type": 2,
+   "cmd": 127,
+   "seq": 9,
+   "status": 1,
+   "payload": "",
+   "bytes": "027f0901000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "log event",
+   "type": 3,
+   "cmd": 1,
+   "seq": 255,
+   "status": 0,
+   "payload": "010068656c6c6f",
+   "bytes": "0301ff0007010068656c6c6f00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "full payload",
+   "type": 2,
+   "cmd": 2,
+   "seq": 1,
+   "status": 0,
+   "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a",
+   "bytes": "020201003b000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a"
+  }
+ ],
+ "decode_errors": [
+  {
+   "name": "short",
+   "bytes": "0101",
+   "error": "short"
+  },
+  {
+   "name": "type 0",
+   "bytes": "00010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "error": "type"
+  },
+  {
+   "name": "type 4",
+   "bytes": "04010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "error": "type"
+  },
+  {
+   "name": "len 60",
+   "bytes": "010100003c0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "error": "len"
+  },
+  {
+   "name": "len past received bytes",
+   "bytes": "0101000005000000",
+   "error": "len"
+  }
+ ],
+ "info": [
+  {
+   "name": "release",
+   "fw": [
+    0,
+    1,
+    0
+   ],
+   "build_flags": 4,
+   "git": "6d8b6950ec86",
+   "board": "pico2_w",
+   "payload": "01000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
+  },
+  {
+   "name": "debug dirty",
+   "fw": [
+    1,
+    2,
+    3
+   ],
+   "build_flags": 7,
+   "git": "6d8b6950ec86-dirty",
+   "board": "pico2_w",
+   "payload": "0101020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
+  },
+  {
+   "name": "truncated strings",
+   "fw": [
+    0,
+    0,
+    1
+   ],
+   "build_flags": 0,
+   "git": "0123456789abcdef0123456789",
+   "board": "a-very-long-board-name",
+   "payload": "0100000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
+  }
+ ],
+ "status": [
+  {
+   "name": "subscribed suspended",
+   "flags": 13,
+   "protocol_if0": 0,
+   "protocol_if1": 1,
+   "leds": 2,
+   "reset_reason": 6,
+   "uptime_s": 3600,
+   "reports_in": 10,
+   "reports_out": 20,
+   "reports_dropped": 0,
+   "cfg_rx": 5,
+   "cfg_tx": 6,
+   "cfg_errors": 1,
+   "events_dropped": 2,
+   "reset_chip_raw": 65536,
+   "reset_wd_raw": 1,
+   "payload": "0d0001020600100e00000a0000001400000000000000050000000600000001000000020000000000010001000000"
+  },
+  {
+   "name": "extremes",
+   "flags": 1,
+   "protocol_if0": 1,
+   "protocol_if1": 1,
+   "leds": 0,
+   "reset_reason": 1,
+   "uptime_s": 4294967295,
+   "reports_in": 305419896,
+   "reports_out": 0,
+   "reports_dropped": 3735928559,
+   "cfg_rx": 0,
+   "cfg_tx": 0,
+   "cfg_errors": 0,
+   "events_dropped": 0,
+   "reset_chip_raw": 0,
+   "reset_wd_raw": 0,
+   "payload": "010101000100ffffffff7856341200000000efbeadde000000000000000000000000000000000000000000000000"
+  }
+ ],
+ "settings": [
+  {
+   "name": "defaults",
+   "values": {
+    "force_6kro": 0,
+    "classic_supervision_ms": 2000,
+    "ble_supervision_ms": 2000,
+    "log_level": 1
+   },
+   "payload": "0101000202d0070302d007040101"
+  },
+  {
+   "name": "modified",
+   "values": {
+    "force_6kro": 1,
+    "classic_supervision_ms": 500,
+    "ble_supervision_ms": 32000,
+    "log_level": 0
+   },
+   "payload": "0101010202f4010302007d040100"
+  }
+ ],
+ "set_setting": [
+  {
+   "name": "force_6kro on",
+   "request": "010101",
+   "status": 0,
+   "echo": "010101"
+  },
+  {
+   "name": "ble supervision 1500",
+   "request": "0302dc05",
+   "status": 0,
+   "echo": "0302dc05"
+  },
+  {
+   "name": "log level debug",
+   "request": "040100",
+   "status": 0,
+   "echo": "040100"
+  },
+  {
+   "name": "force_6kro 2 out of range",
+   "request": "010102",
+   "status": 3,
+   "echo": ""
+  },
+  {
+   "name": "supervision below min",
+   "request": "0202f301",
+   "status": 3,
+   "echo": ""
+  },
+  {
+   "name": "supervision above max",
+   "request": "0202017d",
+   "status": 3,
+   "echo": ""
+  },
+  {
+   "name": "unknown id",
+   "request": "630100",
+   "status": 4,
+   "echo": ""
+  },
+  {
+   "name": "wrong size for id",
+   "request": "01020100",
+   "status": 2,
+   "echo": ""
+  },
+  {
+   "name": "size byte disagrees with len",
+   "request": "0102",
+   "status": 2,
+   "echo": ""
+  },
+  {
+   "name": "empty",
+   "request": "",
+   "status": 2,
+   "echo": ""
+  }
+ ],
+ "log": [
+  {
+   "name": "short line",
+   "level": 1,
+   "more": false,
+   "text": "hello",
+   "payload": "010068656c6c6f"
+  },
+  {
+   "name": "continued",
+   "level": 3,
+   "more": true,
+   "text": "abc",
+   "payload": "0301616263"
+  },
+  {
+   "name": "truncated to 57",
+   "level": 2,
+   "more": false,
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "payload": "0200787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878"
+  }
+ ]
+}

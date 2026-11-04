@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Generate a C header from test_vectors.json for the host unit tests.
+
+Usage: gen_c_vectors.py <test_vectors.json> <output.h>
+"""
+import json
+import sys
+
+
+def c_bytes(hexstr):
+    data = bytes.fromhex(hexstr)
+    if not data:
+        return "{0}", 0
+    return "{" + ", ".join(f"0x{b:02x}" for b in data) + "}", len(data)
+
+
+def c_str(s):
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def emit_array(out, ctype, name, rows):
+    out.append(f"static const {ctype} {name}[] = {{")
+    out.extend(f"    {{{row}}}," for row in rows)
+    out.append("};")
+    out.append(f"#define {name.upper()}_COUNT (sizeof {name} / sizeof {name}[0])")
+    out.append("")
+
+
+def bytes_field(hexstr):
+    arr, n = c_bytes(hexstr)
+    return f"{arr}, {n}"
+
+
+def main():
+    src, dst = sys.argv[1], sys.argv[2]
+    with open(src) as f:
+        v = json.load(f)
+
+    out = [
+        "// Generated from protocol/test_vectors.json by gen_c_vectors.py. Do not edit.",
+        "#ifndef TEST_VECTORS_H",
+        "#define TEST_VECTORS_H",
+        "#include <stdbool.h>",
+        "#include <stddef.h>",
+        "#include <stdint.h>",
+        f"#define TV_PROTOCOL_VERSION {v['protocol_version']}",
+        "",
+        "typedef struct { const char *name; uint8_t type, cmd, seq, status;"
+        " uint8_t payload[59]; size_t payload_len; uint8_t bytes[64]; size_t bytes_len; } tv_frame_t;",
+        "typedef struct { const char *name; uint8_t bytes[64]; size_t len; const char *error; } tv_decode_error_t;",
+        "typedef struct { const char *name; uint8_t fw[3]; uint16_t build_flags; const char *git;"
+        " const char *board; uint8_t payload[59]; size_t len; } tv_info_t;",
+        "typedef struct { const char *name; uint8_t flags, protocol_if0, protocol_if1, leds, reset_reason;"
+        " uint32_t words[10]; uint8_t payload[59]; size_t len; } tv_status_t;",
+        "typedef struct { const char *name; uint8_t force_6kro; uint16_t classic_supervision_ms,"
+        " ble_supervision_ms; uint8_t log_level; uint8_t payload[59]; size_t len; } tv_settings_t;",
+        "typedef struct { const char *name; uint8_t request[59]; size_t request_len; uint8_t status;"
+        " uint8_t echo[59]; size_t echo_len; } tv_set_setting_t;",
+        "typedef struct { const char *name; uint8_t level; bool more; const char *text;"
+        " uint8_t payload[59]; size_t len; } tv_log_t;",
+        "",
+    ]
+
+    emit_array(out, "tv_frame_t", "tv_frames", [
+        f"{c_str(f['name'])}, {f['type']}, {f['cmd']}, {f['seq']}, {f['status']}, "
+        f"{bytes_field(f['payload'])}, {bytes_field(f['bytes'])}"
+        for f in v["frames"]])
+    emit_array(out, "tv_decode_error_t", "tv_decode_errors", [
+        f"{c_str(e['name'])}, {bytes_field(e['bytes'])}, {c_str(e['error'])}"
+        for e in v["decode_errors"]])
+    emit_array(out, "tv_info_t", "tv_infos", [
+        f"{c_str(i['name'])}, {{{', '.join(map(str, i['fw']))}}}, {i['build_flags']}, "
+        f"{c_str(i['git'])}, {c_str(i['board'])}, {bytes_field(i['payload'])}"
+        for i in v["info"]])
+    words = ["uptime_s", "reports_in", "reports_out", "reports_dropped", "cfg_rx", "cfg_tx",
+             "cfg_errors", "events_dropped", "reset_chip_raw", "reset_wd_raw"]
+    emit_array(out, "tv_status_t", "tv_statuses", [
+        f"{c_str(s['name'])}, {s['flags']}, {s['protocol_if0']}, {s['protocol_if1']}, "
+        f"{s['leds']}, {s['reset_reason']}, "
+        f"{{{', '.join(f'{s[w]}u' for w in words)}}}, {bytes_field(s['payload'])}"
+        for s in v["status"]])
+    emit_array(out, "tv_settings_t", "tv_settings", [
+        f"{c_str(s['name'])}, {s['values']['force_6kro']}, {s['values']['classic_supervision_ms']}, "
+        f"{s['values']['ble_supervision_ms']}, {s['values']['log_level']}, {bytes_field(s['payload'])}"
+        for s in v["settings"]])
+    emit_array(out, "tv_set_setting_t", "tv_set_settings", [
+        f"{c_str(s['name'])}, {bytes_field(s['request'])}, {s['status']}, {bytes_field(s['echo'])}"
+        for s in v["set_setting"]])
+    emit_array(out, "tv_log_t", "tv_logs", [
+        f"{c_str(entry['name'])}, {entry['level']}, {'true' if entry['more'] else 'false'}, "
+        f"{c_str(entry['text'])}, {bytes_field(entry['payload'])}"
+        for entry in v["log"]])
+
+    out.append("#endif")
+    with open(dst, "w") as f:
+        f.write("\n".join(out) + "\n")
+
+
+if __name__ == "__main__":
+    main()

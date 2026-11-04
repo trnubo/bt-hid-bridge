@@ -1,0 +1,62 @@
+// Payload layouts for GET_INFO, GET_STATUS and the LOG event.
+// Byte offsets are documented in protocol/PROTOCOL.md.
+#ifndef CORE_PROTO_PAYLOAD_H
+#define CORE_PROTO_PAYLOAD_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define PROTO_INFO_GIT_LEN 20u
+#define PROTO_INFO_BOARD_LEN 16u
+#define PROTO_INFO_SIZE (6u + PROTO_INFO_GIT_LEN + PROTO_INFO_BOARD_LEN)
+
+// GET_INFO build_flags
+#define PROTO_BUILD_DEBUG (1u << 0)
+#define PROTO_BUILD_INJECT (1u << 1)
+#define PROTO_BUILD_RESET_IFACE (1u << 2)
+
+typedef struct {
+    uint8_t fw_major, fw_minor, fw_patch;
+    uint16_t build_flags;
+    const char *git;   // truncated to PROTO_INFO_GIT_LEN
+    const char *board; // truncated to PROTO_INFO_BOARD_LEN
+} proto_info_t;
+
+// GET_STATUS flags
+#define PROTO_STATUS_MOUNTED (1u << 0)
+#define PROTO_STATUS_SUSPENDED (1u << 1)
+#define PROTO_STATUS_WAKEUP_ENABLED (1u << 2)
+#define PROTO_STATUS_LOG_SUBSCRIBED (1u << 3)
+
+#define PROTO_STATUS_SIZE 46u
+
+typedef struct {
+    uint8_t flags;
+    uint8_t protocol_if0; // 0 = boot, 1 = report
+    uint8_t protocol_if1;
+    uint8_t leds;
+    uint8_t reset_reason;
+    uint32_t uptime_s;
+    uint32_t reports_in;
+    uint32_t reports_out;
+    uint32_t reports_dropped;
+    uint32_t cfg_rx;
+    uint32_t cfg_tx;
+    uint32_t cfg_errors;
+    uint32_t events_dropped;
+    uint32_t reset_chip_raw;
+    uint32_t reset_wd_raw;
+} proto_status_t;
+
+// LOG event: [level][flags][text...]. FLAG_MORE: the line continues in the
+// next LOG event.
+#define PROTO_LOG_FLAG_MORE (1u << 0)
+#define PROTO_LOG_TEXT_MAX 57u
+
+size_t proto_info_encode(const proto_info_t *info, uint8_t *out);     // PROTO_INFO_SIZE
+size_t proto_status_encode(const proto_status_t *st, uint8_t *out);   // PROTO_STATUS_SIZE
+// Encodes up to PROTO_LOG_TEXT_MAX bytes of text; returns payload length.
+size_t proto_log_encode(uint8_t level, bool more, const char *text, size_t len, uint8_t *out);
+
+#endif

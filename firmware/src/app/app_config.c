@@ -1,0 +1,160 @@
+#include "app/app_config.h"
+
+#include <string.h>
+
+#include "app/app.h"
+#include "core/cmd.h"
+#include "core/hid_reports.h"
+#include "core/log_stream.h"
+#include "core/proto_payload.h"
+#include "pico/time.h"
+#include "platform/reboot.h"
+#include "platform/reset_reason.h"
+#include "tusb.h"
+
+#define REBOOT_DELAY_MS 50u    // after the last queued frame has gone out
+#define REBOOT_TIMEOUT_MS 500u // reboot anyway if the host stops reading
+
+static usb_state_t *s_usb;
+static settings_t *s_settings;
+static app_counters_t *s_counters;
+static frame_queue_t s_fq;
+
+// One request at a time: the host waits for each response.
+static uint8_t s_inbox[PROTO_FRAME_SIZE];
+static size_t s_inbox_len;
+static bool s_inbox_full;
+
+static struct {
+    bool pending;
+    bool bootsel;
+    bool draining;
+    absolute_time_t at;
+    absolute_time_t timeout;
+} s_reboot;
+
+static void get_info(proto_info_t *info) {
+    info->fw_major = BRIDGE_VERSION_MAJOR;
+    info->fw_minor = BRIDGE_VERSION_MINOR;
+    info->fw_patch = BRIDGE_VERSION_PATCH;
+    info->build_flags = (BRIDGE_ENABLE_RESET_IFACE ? PROTO_BUILD_RESET_IFACE : 0u)
+#ifndef NDEBUG
+                        | PROTO_BUILD_DEBUG
+#endif
+        ;
+    info->git = BRIDGE_GIT_HASH;
+    info->board = PICO_BOARD;
+}
+
+static void get_status(proto_status_t *st) {
+    st->flags = (uint8_t)((s_usb->mounted ? PROTO_STATUS_MOUNTED : 0u) |
+                          (s_usb->suspended ? PROTO_STATUS_SUSPENDED : 0u) |
+                          (s_usb->remote_wakeup_en ? PROTO_STATUS_WAKEUP_ENABLED : 0u) |
+                          (log_stream_enabled() ? PROTO_STATUS_LOG_SUBSCRIBED : 0u));
+    st->protocol_if0 = s_usb->protocol[HID_ITF_KEYBOARD];
+    st->protocol_if1 = s_usb->protocol[HID_ITF_EXTENDED];
+    st->leds = s_usb->leds;
+    st->reset_reason = (uint8_t)reset_reason_get();
+    st->uptime_s = to_ms_since_boot(get_absolute_time()) / 1000u;
+    st->reports_in = s_counters->reports_in;
+    st->reports_out = s_counters->reports_out;
+    st->reports_dropped = s_counters->reports_dropped;
+    st->cfg_rx = s_counters->cfg_rx;
+    st->cfg_tx = s_counters->cfg_tx;
+    st->cfg_errors = s_counters->cfg_errors;
+    st->events_dropped = s_fq.dropped;
+    st->reset_chip_raw = reset_reason_raw();
+    st->reset_wd_raw = reset_reason_watchdog_raw();
+}
+
+static void request_reboot(bool bootsel) {
+    s_reboot.pending = true;
+    s_reboot.bootsel = bootsel;
+    s_reboot.draining = false;
+    s_reboot.timeout = make_timeout_time_ms(REBOOT_TIMEOUT_MS);
+    LOG_INFO("reboot%s requested", bootsel ? " to BOOTSEL" : "");
+}
+
+static void setting_changed(uint8_t id) {
+    if (id == SETTING_LOG_LEVEL) {
+        log_set_level((log_level_t)s_settings->log_level);
+    }
+    LOG_INFO("setting %u changed", id);
+}
+
+static const cmd_env_t k_env = {
+    .get_info = get_info,
+    .get_status = get_status,
+    .request_reboot = request_reboot,
+    .set_log_subscribed = log_stream_set_enabled,
+    .setting_changed = setting_changed,
+    .settings = NULL, // set in app_config_init
+};
+static cmd_env_t s_env;
+
+void app_config_init(usb_state_t *usb, settings_t *settings, app_counters_t *counters) {
+    s_usb = usb;
+    s_settings = settings;
+    s_counters = counters;
+    fq_init(&s_fq);
+    s_env = k_env;
+    s_env.settings = settings;
+}
+
+void app_config_rx(const uint8_t *buf, size_t len) {
+    s_counters->cfg_rx++;
+    if (s_inbox_full) {
+        s_counters->cfg_errors++; // host didn't wait for the response
+        return;
+    }
+    s_inbox_len = len < sizeof s_inbox ? len : sizeof s_inbox;
+    memcpy(s_inbox, buf, s_inbox_len);
+    s_inbox_full = true;
+}
+
+static void handle_inbox(void) {
+    if (!s_inbox_full) return;
+    proto_frame_t req;
+    proto_frame_t resp;
+    if (proto_decode(s_inbox, s_inbox_len, &req) != PROTO_OK ||
+        !cmd_handle(&s_env, &req, &resp) || !fq_push_response(&s_fq, &resp)) {
+        s_counters->cfg_errors++;
+    }
+    s_inbox_full = false;
+}
+
+static void transmit(void) {
+    const uint8_t *frame = fq_peek(&s_fq);
+    if (frame == NULL || !tud_hid_n_ready(HID_ITF_CONFIG)) return;
+    if (tud_hid_n_report(HID_ITF_CONFIG, 0, frame, PROTO_FRAME_SIZE)) {
+        fq_pop(&s_fq);
+        s_counters->cfg_tx++;
+    }
+}
+
+static void reboot_task(void) {
+    if (!s_reboot.pending) return;
+    if (!s_reboot.draining && fq_count(&s_fq) == 0) {
+        s_reboot.draining = true;
+        s_reboot.at = make_timeout_time_ms(REBOOT_DELAY_MS);
+    }
+    if ((s_reboot.draining && time_reached(s_reboot.at)) || time_reached(s_reboot.timeout)) {
+        platform_reboot(s_reboot.bootsel);
+    }
+}
+
+void app_config_task(void) {
+    handle_inbox();
+    transmit();
+    reboot_task();
+}
+
+void app_config_on_usb_reset(void) {
+    fq_clear(&s_fq);
+    log_stream_set_enabled(false);
+    s_inbox_full = false;
+}
+
+void app_config_log(log_level_t level, const char *line, size_t len) {
+    log_stream_push(&s_fq, level, line, len);
+}

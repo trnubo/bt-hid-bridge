@@ -5,3 +5,6 @@ tests/build*/
 __pycache__/
 *.pyc
 .venv/
+fuzz/build/
+fuzz/corpus/
+*.egg-info/

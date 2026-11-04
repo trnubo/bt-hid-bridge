@@ -3,14 +3,18 @@
 Raspberry Pi Pico 2 W firmware that holds Bluetooth keyboard/mouse links and
 presents a wired USB HID keyboard and mouse to the host. See [SPEC.md](SPEC.md).
 
-Status: **M0** (skeleton and tooling).
+Status: **M1** (USB composite device, config protocol, `bridgectl`).
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
 | `firmware/` | Firmware (CMake, pico-sdk). `src/core/` is portable and host-tested |
-| `tests/` | Host unit tests for `core/` (Unity, CTest, ASan + UBSan) |
+| `tests/` | Host unit tests for `core/` (Unity, CTest, ASan + UBSan) and the `hid-decode` descriptor check |
+| `fuzz/` | libFuzzer harnesses for everything parsed from USB (later: Bluetooth) |
+| `protocol/` | Config protocol spec and test vectors shared by C and Python |
+| `tools/bridgectl/` | Python CLI for the config interface |
+| `scripts/ci.sh` | Local CI: every check in SPEC §8.1 |
 | `external/` | Submodules: `pico-sdk` (pinned to 2.2.0), `unity` (v2.6.1) |
 | `tools/udev/` | udev rules for non-root picotool / bridgectl access |
 | `docs/hw-tests/` | Manual hardware test checklists, one per milestone |
@@ -61,12 +65,43 @@ ninja -C firmware/build            # -> firmware/build/bridge.uf2, prints size
 
 Options: `-DBRIDGE_ENABLE_RESET_IFACE=OFF`, `-DBRIDGE_USB_PID=0x....`.
 
-## Host tests
+## Checks
+
+```bash
+scripts/ci.sh                  # everything: firmware, host tests, descriptors, fuzz, CLI, cppcheck
+FUZZ_SECONDS=600 scripts/ci.sh # longer fuzzing
+```
+
+Individually:
 
 ```bash
 CC=clang cmake -S tests -B tests/build -G Ninja    # ASan + UBSan on by default
 ninja -C tests/build && ctest --test-dir tests/build --output-on-failure
 ```
+
+After an intended report-descriptor change, review and refresh the expected
+`hid-decode` output in the same commit:
+
+```bash
+tests/desc/check_descriptors.sh tests/build/dump_report_desc .venv/bin/hid-decode \
+    tests/desc/expected --update
+```
+
+## bridgectl
+
+`scripts/ci.sh` installs it into `.venv`. Then:
+
+```bash
+.venv/bin/bridgectl info            # firmware version, git hash, board
+.venv/bin/bridgectl status          # USB state, host LEDs, counters, reset reason
+.venv/bin/bridgectl logs            # stream log lines (Ctrl-C to stop)
+.venv/bin/bridgectl settings        # list; change with: bridgectl set NAME VALUE
+.venv/bin/bridgectl reboot          # or: bridgectl bootsel
+```
+
+Add `--json` for machine-readable output, `--serial` to pick one of several
+bridges. Settings are RAM-only until M3. On Linux bridgectl uses hidapi's
+`hidraw` backend, so several instances (e.g. `logs` plus commands) can run at once.
 
 ## Flashing
 

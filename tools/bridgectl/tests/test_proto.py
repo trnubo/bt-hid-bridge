@@ -1,0 +1,99 @@
+"""Codec checks against protocol/test_vectors.json (shared with the C tests)."""
+import json
+from pathlib import Path
+
+import pytest
+
+from bridgectl import proto
+
+VECTORS = json.loads(
+    (Path(__file__).resolve().parents[3] / "protocol" / "test_vectors.json").read_text())
+
+
+def test_protocol_version():
+    assert VECTORS["protocol_version"] == proto.PROTOCOL_VERSION
+
+
+@pytest.mark.parametrize("v", VECTORS["frames"], ids=lambda v: v["name"])
+def test_frame_roundtrip(v):
+    raw = bytes.fromhex(v["bytes"])
+    f = proto.Frame.decode(raw)
+    assert (f.type, f.cmd, f.seq, f.status) == (v["type"], v["cmd"], v["seq"], v["status"])
+    assert f.payload == bytes.fromhex(v["payload"])
+    assert f.encode() == raw
+
+
+@pytest.mark.parametrize("v", VECTORS["decode_errors"], ids=lambda v: v["name"])
+def test_decode_errors(v):
+    with pytest.raises(proto.DecodeError) as e:
+        proto.Frame.decode(bytes.fromhex(v["bytes"]))
+    assert e.value.kind == v["error"]
+
+
+@pytest.mark.parametrize("v", VECTORS["info"], ids=lambda v: v["name"])
+def test_info(v):
+    i = proto.decode_info(bytes.fromhex(v["payload"]))
+    assert i.protocol_version == proto.PROTOCOL_VERSION
+    assert list(i.fw_version) == v["fw"]
+    assert i.build_flags == v["build_flags"]
+    assert i.git == v["git"][:20]
+    assert i.board == v["board"][:16]
+
+
+@pytest.mark.parametrize("v", VECTORS["status"], ids=lambda v: v["name"])
+def test_status(v):
+    s = proto.decode_status(bytes.fromhex(v["payload"]))
+    assert (s.flags, s.protocol_if0, s.protocol_if1, s.leds, s.reset_reason) == (
+        v["flags"], v["protocol_if0"], v["protocol_if1"], v["leds"], v["reset_reason"])
+    assert s.counters == {k: v[k] for k in proto.STATUS_WORDS}
+
+
+@pytest.mark.parametrize("v", VECTORS["settings"], ids=lambda v: v["name"])
+def test_settings(v):
+    payload = bytes.fromhex(v["payload"])
+    assert proto.decode_settings(payload) == v["values"]
+    assert b"".join(proto.encode_setting(k, val) for k, val in v["values"].items()) == payload
+
+
+@pytest.mark.parametrize("v", [s for s in VECTORS["set_setting"] if s["status"] == 0],
+                         ids=lambda v: v["name"])
+def test_set_setting_request_encoding(v):
+    req = bytes.fromhex(v["request"])
+    name = proto.SETTINGS_BY_ID[req[0]].name
+    assert proto.encode_setting(name, int.from_bytes(req[2:], "little")) == req
+
+
+@pytest.mark.parametrize("v", VECTORS["log"], ids=lambda v: v["name"])
+def test_log(v):
+    payload = bytes.fromhex(v["payload"])
+    assert proto.encode_log(v["level"], v["more"], v["text"]) == payload
+    chunk = proto.decode_log(payload)
+    assert (chunk.level, chunk.more, chunk.text) == (v["level"], v["more"], v["text"][:57])
+
+
+def _log_event(seq, text, more=False):
+    return proto.Frame(proto.TYPE_EVENT, proto.EVT_LOG, seq, 0, proto.encode_log(1, more, text))
+
+
+def test_log_assembler_joins_chunks():
+    asm = proto.LogAssembler()
+    assert asm.feed(_log_event(0, "hello ", more=True)) is None
+    assert asm.feed(_log_event(1, "world")) == (1, "hello world")
+    assert asm.lost == 0
+
+
+def test_log_assembler_counts_gaps_and_wraps():
+    asm = proto.LogAssembler()
+    asm.feed(_log_event(254, "a"))
+    asm.feed(_log_event(255, "b"))
+    asm.feed(_log_event(0, "c"))  # wrap is not a gap
+    assert asm.lost == 0
+    asm.feed(_log_event(3, "d"))  # 1 and 2 missing
+    assert asm.lost == 2
+
+
+def test_log_assembler_drops_partial_line_on_gap():
+    asm = proto.LogAssembler()
+    asm.feed(_log_event(0, "start ", more=True))
+    assert asm.feed(_log_event(2, "other")) == (1, "other")
+    assert asm.lost == 1

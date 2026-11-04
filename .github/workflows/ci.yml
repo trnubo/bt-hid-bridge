@@ -1,3 +1,5 @@
+# Not used yet (the project is developed locally); scripts/ci.sh is the source
+# of truth. Kept so CI works as soon as the repo is pushed somewhere.
 name: CI
 
 on:
@@ -5,57 +7,19 @@ on:
   pull_request:
 
 jobs:
-  firmware:
+  ci:
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        build_type: [Release, Debug]
     steps:
       - uses: actions/checkout@v4
       - name: Fetch submodules (only the SDK libs we use)
         run: |
-          git submodule update --init --depth 1 external/pico-sdk
+          git submodule update --init --depth 1 external/pico-sdk external/unity
           git -C external/pico-sdk submodule update --init --depth 1 \
             lib/btstack lib/cyw43-driver lib/tinyusb lib/lwip
       - name: Install toolchain
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi \
-            libstdc++-arm-none-eabi-newlib cmake ninja-build
-      - name: Configure
-        run: cmake -S firmware -B firmware/build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-      - name: Build (size report printed at link)
-        run: ninja -C firmware/build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bridge-${{ matrix.build_type }}
-          path: |
-            firmware/build/bridge.uf2
-            firmware/build/bridge.elf
-
-  host-tests:
-    runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        cc: [gcc, clang]
-    steps:
-      - uses: actions/checkout@v4
-      - run: git submodule update --init --depth 1 external/unity
-      - name: Install tools
-        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build clang
-      - name: Configure (ASan + UBSan)
-        run: CC=${{ matrix.cc }} cmake -S tests -B tests/build -G Ninja -DBRIDGE_SANITIZE=ON
-      - name: Build
-        run: ninja -C tests/build
-      - name: Test
-        run: ctest --test-dir tests/build --output-on-failure
-
-  static-analysis:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y cppcheck
-      - name: cppcheck (core + tests)
-        run: |
-          cppcheck --quiet --enable=warning,style,performance,portability --std=c11 \
-            --error-exitcode=1 --inline-suppr -I firmware/src firmware/src/core tests
+            libstdc++-arm-none-eabi-newlib cmake ninja-build clang cppcheck python3-venv
+      - name: Local CI script
+        run: FUZZ_SECONDS=30 scripts/ci.sh

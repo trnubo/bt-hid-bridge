@@ -15,16 +15,10 @@ static uint32_t clock_ms(void) {
     return to_ms_since_boot(get_absolute_time());
 }
 
-static void uart_sink(log_level_t level, const char *line, size_t len) {
-    (void)level;
-    // Straight to the stdio drivers: fwrite() would sit in newlib's buffer.
-    stdio_put_string(line, (int)len, true, true);
-}
-
 int main(void) {
     reset_reason_capture(); // before watchdog_enable()
     stdio_init_all();
-    log_init(uart_sink, clock_ms);
+    log_init(app_log_sink, clock_ms);
 
     LOG_INFO("bt-hid-bridge %s (%s) reset=%s chip=0x%08lx wd=0x%lx", BRIDGE_VERSION,
              BRIDGE_GIT_HASH, reset_reason_name(reset_reason_get()),

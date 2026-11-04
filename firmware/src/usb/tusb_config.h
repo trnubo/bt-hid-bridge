@@ -10,9 +10,10 @@
 #define CFG_TUSB_DEBUG 0
 #endif
 
-// Class drivers. The picotool reset interface is an application driver
-// (usb_reset_iface.c), not a built-in class.
-#define CFG_TUD_HID 0
+// Class drivers: three HID interfaces (boot keyboard, extended, config).
+// The picotool reset interface is an application driver (usb_reset_iface.c).
+#define CFG_TUD_HID 3
+#define CFG_TUD_HID_EP_BUFSIZE 64
 #define CFG_TUD_CDC 0
 #define CFG_TUD_MSC 0
 #define CFG_TUD_MIDI 0

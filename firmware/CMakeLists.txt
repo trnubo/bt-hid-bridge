@@ -23,7 +23,10 @@ pico_sdk_init()
 
 option(BRIDGE_ENABLE_RESET_IFACE "Expose the picotool USB reset interface" ON)
 set(BRIDGE_USB_PID "0xFF01" CACHE STRING "USB PID (placeholder until allocated by Raspberry Pi)")
-set(BRIDGE_VERSION "0.0.1")
+set(BRIDGE_VERSION_MAJOR 0)
+set(BRIDGE_VERSION_MINOR 1)
+set(BRIDGE_VERSION_PATCH 0)
+set(BRIDGE_VERSION "${BRIDGE_VERSION_MAJOR}.${BRIDGE_VERSION_MINOR}.${BRIDGE_VERSION_PATCH}")
 
 execute_process(
     COMMAND git describe --always --dirty --abbrev=12
@@ -35,12 +38,19 @@ if(NOT BRIDGE_GIT_HASH)
     set(BRIDGE_GIT_HASH "unknown")
 endif()
 
+# Portable core, shared with the host tests (tests/CMakeLists.txt).
+include(core_sources.cmake)
+
 set(BRIDGE_SOURCES
+    ${BRIDGE_CORE_SOURCES}
     src/app/main.c
     src/app/app.c
-    src/core/log.c
+    src/app/app_config.c
+    src/usb/hid_report_desc.c
     src/usb/usb_descriptors.c
+    src/usb/usb_hid.c
     src/usb/usb_reset_iface.c
+    src/platform/reboot.c
     src/platform/status_led.c
     src/platform/reset_reason.c
 )
@@ -59,6 +69,9 @@ target_include_directories(bridge PRIVATE
 
 target_compile_definitions(bridge PRIVATE
     BRIDGE_VERSION="${BRIDGE_VERSION}"
+    BRIDGE_VERSION_MAJOR=${BRIDGE_VERSION_MAJOR}
+    BRIDGE_VERSION_MINOR=${BRIDGE_VERSION_MINOR}
+    BRIDGE_VERSION_PATCH=${BRIDGE_VERSION_PATCH}
     BRIDGE_GIT_HASH="${BRIDGE_GIT_HASH}"
     BRIDGE_USB_PID=${BRIDGE_USB_PID}
     BRIDGE_ENABLE_RESET_IFACE=$<BOOL:${BRIDGE_ENABLE_RESET_IFACE}>
