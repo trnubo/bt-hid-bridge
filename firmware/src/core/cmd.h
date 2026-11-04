@@ -9,6 +9,15 @@
 #include "core/proto_payload.h"
 #include "core/settings.h"
 
+// Bluetooth device management (M3). Addresses: 6 bytes, MSB first.
+typedef struct {
+    proto_st_t (*scan_start)(uint8_t duration_s);
+    proto_st_t (*scan_stop)(void);
+    proto_st_t (*pair)(const uint8_t addr[6]);
+    proto_st_t (*forget)(const uint8_t addr[6]); // ff:ff:ff:ff:ff:ff = all
+    proto_st_t (*list_device)(uint8_t index, uint8_t *out, size_t *len);
+} cmd_bt_t;
+
 typedef struct {
     void (*get_info)(proto_info_t *info);
     void (*get_status)(proto_status_t *st);
@@ -19,6 +28,7 @@ typedef struct {
     void (*setting_changed)(uint8_t id);
     // INJECT handler; NULL when not compiled in (-> UNSUPPORTED).
     proto_st_t (*inject)(const uint8_t *req, size_t len, uint8_t *resp, size_t *resp_len);
+    const cmd_bt_t *bt; // NULL: Bluetooth commands return UNSUPPORTED
     settings_t *settings;
 } cmd_env_t;
 

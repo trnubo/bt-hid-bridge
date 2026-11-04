@@ -3,8 +3,8 @@
 Raspberry Pi Pico 2 W firmware that holds Bluetooth keyboard/mouse links and
 presents a wired USB HID keyboard and mouse to the host. See [SPEC.md](SPEC.md).
 
-Status: **M2** (keyboard pipeline with virtual devices: merge, routing, LEDs,
-stuck-key release, remote wakeup; `INJECT` and `bridgectl selftest`).
+Status: **M3** (Bluetooth Classic keyboards: scan, pair with passkey/PIN,
+bonds and settings in flash, reconnect, LED push; on top of M2's pipeline).
 
 ## Layout
 
@@ -97,6 +97,9 @@ tests/desc/check_descriptors.sh tests/build/dump_report_desc .venv/bin/hid-decod
 .venv/bin/bridgectl status          # USB state, host LEDs, counters, reset reason
 .venv/bin/bridgectl logs            # stream log lines (Ctrl-C to stop)
 .venv/bin/bridgectl settings        # list; change with: bridgectl set NAME VALUE
+.venv/bin/bridgectl scan            # keyboards/mice in pairing mode
+.venv/bin/bridgectl pair AA:BB:CC:DD:EE:FF   # shows a passkey to type if needed
+.venv/bin/bridgectl devices         # paired devices; `forget ADDR` / `forget --all`
 .venv/bin/bridgectl reboot          # or: bridgectl bootsel
 ```
 
@@ -111,7 +114,7 @@ picotool load -u -v -x -f --vid 0 firmware/build-debug/bridge.uf2
 ```
 
 Add `--json` for machine-readable output, `--serial` to pick one of several
-bridges. Settings are RAM-only until M3. On Linux bridgectl uses hidapi's
+bridges. Settings and bonds are kept in flash. On Linux bridgectl uses hidapi's
 `hidraw` backend, so several instances (e.g. `logs` plus commands) can run at once.
 
 ## Flashing
@@ -135,8 +138,8 @@ too and loses it after the reboot. With several Picos attached, add
 `--ser <serial>`. In `picotool reboot`, device-selection options (`-f`,
 `--vid`) must come after `-u`.
 
-Bonds and settings (from M3) live in a reserved flash region that loads do not
-touch. Never run `picotool erase` in the normal workflow.
+Bonds and settings live in a reserved flash region at the end of flash that
+loads do not touch. Never run `picotool erase` in the normal workflow.
 
 ## Logs
 

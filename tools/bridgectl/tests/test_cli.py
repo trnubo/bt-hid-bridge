@@ -9,14 +9,15 @@ from bridgectl.cli import main
 from bridgectl.client import Client, DeviceError, TimeoutError_
 from bridgectl.proto import Frame
 
-SETTING_LIMITS = {1: (1, 0, 1), 2: (2, 500, 32000), 3: (2, 500, 32000), 4: (1, 0, 4)}
+SETTING_LIMITS = {1: (1, 0, 1), 2: (2, 500, 32000), 3: (2, 500, 32000), 4: (1, 0, 4),
+                  5: (1, 0, 4)}
 
 
 class FakeDevice:
     """Minimal firmware model: replies to requests, emits log events."""
 
     def __init__(self):
-        self.settings = {1: 0, 2: 2000, 3: 2000, 4: 1}
+        self.settings = {1: 0, 2: 2000, 3: 2000, 4: 1, 5: 0}
         self.subscribed = False
         self.rebooted = None
         self.out = deque()
@@ -24,6 +25,11 @@ class FakeDevice:
         self.silent = False
         self.log_script = []  # (text, more, skip_seq) events emitted on subscribe
         self.injected = []
+        self.scan_results = []
+        self.bonds = []
+        self.forgotten = []
+        self.pair_script = lambda addr: []
+        self.pending_events = []
 
     def _event(self, payload, skip=0):
         self.event_seq = (self.event_seq + skip) & 0xFF
@@ -41,7 +47,27 @@ class FakeDevice:
                        b"abc123".ljust(20, b"\0") + b"pico2_w".ljust(16, b"\0"))
         if req.cmd == proto.CMD_GET_STATUS:
             return 0, (bytes([0x0D, 0, 1, 0x02, 6, 0]) +
-                       b"".join(n.to_bytes(4, "little") for n in range(1, 13)) + bytes([2]))
+                       b"".join(n.to_bytes(4, "little") for n in range(1, 13)) + bytes([2, 2, 0]))
+        if req.cmd == proto.CMD_SCAN_START:
+            for r in self.scan_results:
+                self._evt(proto.EVT_SCAN_RESULT, r)
+            self._evt(proto.EVT_DEVICE_STATE, bytes(6) + bytes([7, 0, 255]))
+            return 0, b""
+        if req.cmd == proto.CMD_PAIR:
+            addr = bytes(req.payload)
+            for evt, payload in self.pair_script(addr):
+                self._evt(evt, payload)
+            return 0, b""
+        if req.cmd == proto.CMD_FORGET:
+            self.forgotten.append(bytes(req.payload))
+            return 0, b""
+        if req.cmd == proto.CMD_LIST_DEVICES:
+            i = req.payload[0]
+            if i >= len(self.bonds):
+                return 0, bytes([len(self.bonds), i])
+            addr, name, connected = self.bonds[i]
+            return 0, (bytes([len(self.bonds), i]) + addr + bytes([0x40, 0x25, 0]) +
+                       bytes([1 if connected else 0, 1 if connected else 255]) + name.encode())
         if req.cmd == proto.CMD_INJECT:
             self.injected.append(bytes(req.payload))
             if req.payload[0] == proto.INJECT_CONNECT:
@@ -69,12 +95,19 @@ class FakeDevice:
             return 0, b""
         return 1, b""
 
+    def _evt(self, evt, payload):
+        self.pending_events.append(Frame(proto.TYPE_EVENT, evt, self.event_seq, 0,
+                                         payload).encode())
+        self.event_seq = (self.event_seq + 1) & 0xFF
+
     def write(self, data):
         req = Frame.decode(data)
         if self.silent:
             return
         status, payload = self._handle(req)
         self.out.append(Frame(proto.TYPE_RESPONSE, req.cmd, req.seq, status, payload).encode())
+        self.out.extend(self.pending_events)
+        self.pending_events = []
         if req.cmd == proto.CMD_LOG_SUBSCRIBE and self.subscribed:
             for text, more, skip in self.log_script:
                 self._event(proto.encode_log(1, more, text), skip)
@@ -106,6 +139,7 @@ def test_status_json(capsys):
     assert data["uptime_s"] == 1 and data["reset_wd_raw"] == 10
     assert data["wakeups"] == 11 and data["boot_protocol_sets"] == 12
     assert data["devices"] == 2
+    assert data["bluetooth"] == "working" and data["pairing"] == "idle"
 
 
 def test_settings_and_set(capsys):
@@ -113,7 +147,7 @@ def test_settings_and_set(capsys):
     assert run(dev, "set", "force_6kro", "on") == 0
     assert run(dev, "set", "log_level", "debug") == 0
     assert run(dev, "set", "classic_supervision_ms", "0x5dc") == 0
-    assert dev.settings == {1: 1, 2: 1500, 3: 2000, 4: 0}
+    assert dev.settings == {1: 1, 2: 1500, 3: 2000, 4: 0, 5: 0}
     capsys.readouterr()
     assert run(dev, "--json", "settings") == 0
     assert json.loads(capsys.readouterr().out)["classic_supervision_ms"] == 1500
@@ -197,6 +231,65 @@ def test_inject_output(capsys):
 def test_inject_unknown_key_is_usage_error(capsys):
     assert run(FakeDevice(), "inject", "key", "0", "nosuchkey") == 1
     assert "unknown key" in capsys.readouterr().err
+
+
+A = bytes.fromhex("dc2c26a1b2c3")
+
+
+def test_scan_prints_results(capsys):
+    dev = FakeDevice()
+    dev.scan_results = [A + bytes([0x40, 0x25, 0, 0xC6]) + b"Keychron K2",
+                        bytes(5) + b"\x01" + bytes([0x80, 0x05, 0, 127])]
+    assert run(dev, "scan", "--seconds", "3") == 0
+    out = capsys.readouterr().out
+    assert "DC:2C:26:A1:B2:C3   -58 dBm  keyboard       Keychron K2" in out
+    assert "00:00:00:00:00:01     ? dBm  mouse          (no name)" in out
+    assert "2 found." in out
+
+
+@pytest.mark.parametrize("script,code,expect", [
+    (lambda a: [(proto.EVT_DEVICE_STATE, a + bytes([1, 0, 255])),
+                (proto.EVT_PAIRING_PASSKEY, a + (42).to_bytes(4, "little")),
+                (proto.EVT_DEVICE_STATE, a + bytes([2, 0, 255])),
+                (proto.EVT_DEVICE_STATE, a + bytes([3, 0, 1]))],
+     0, ["type  000042  then press Enter", "Paired.", "Connected (slot 1)"]),
+    (lambda a: [(proto.EVT_PAIRING_PIN, a + b"0000"),
+                (proto.EVT_DEVICE_STATE, a + bytes([5, 5, 255]))],
+     1, ["type  0000  then press Enter", "failed (status 0x05)"]),
+    (lambda a: [(proto.EVT_DEVICE_STATE, bytes(6) + bytes([5, 5, 255])),  # other device
+                (proto.EVT_DEVICE_STATE, a + bytes([3, 0, 0]))],
+     0, ["Connected (slot 0)"]),
+])
+def test_pair_flows(script, code, expect, capsys):
+    dev = FakeDevice()
+    dev.pair_script = script
+    assert run(dev, "pair", "dc:2c:26:a1:b2:c3") == code
+    out = capsys.readouterr().out
+    for e in expect:
+        assert e in out
+
+
+def test_pair_bad_address(capsys):
+    assert run(FakeDevice(), "pair", "not-an-address") == 1
+    assert "bad Bluetooth address" in capsys.readouterr().err
+
+
+def test_forget_and_devices(capsys):
+    dev = FakeDevice()
+    dev.bonds = [(A, "Keychron K2", True), (bytes(6), "", False)]
+    assert run(dev, "devices") == 0
+    out = capsys.readouterr().out
+    assert "DC:2C:26:A1:B2:C3  connected (slot 1)" in out and "Keychron K2" in out
+    assert "00:00:00:00:00:00  not connected" in out
+    assert run(dev, "forget", "DC:2C:26:A1:B2:C3") == 0
+    assert run(dev, "forget", "--all") == 0
+    assert dev.forgotten == [A, bytes([0xFF] * 6)]
+    assert run(dev, "forget") == 2
+
+
+def test_devices_empty(capsys):
+    assert run(FakeDevice(), "devices") == 0
+    assert "No paired devices" in capsys.readouterr().out
 
 
 def test_events_during_request_are_kept():

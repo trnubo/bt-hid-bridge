@@ -9,7 +9,8 @@
 #include "core/log.h"
 
 // One-time init after the platform (clocks, stdio, CYW43, USB) is up.
-void app_init(void);
+// Without the CYW43 there is no Bluetooth and no flash store.
+void app_init(bool cyw43_ok);
 
 // Called every main-loop iteration. Must not block.
 void app_task(void);
@@ -18,6 +19,7 @@ void app_task(void);
 void app_log_sink(log_level_t level, const char *line, size_t len);
 
 uint32_t app_now_ms(void);
+void app_save_settings(void);
 
 // Hooks for the USB adapter (usb/usb_hid.c).
 hub_t *app_hub(void);

@@ -1,9 +1,11 @@
 # Config protocol
 
-Version **2**.
+Version **3**.
 
+Changes from 2: Bluetooth commands 0x20-0x24 and events 0x02-0x05; Status
+gained `bt_state` and `pairing_state` (57 bytes).
 Changes from 1: INJECT (0x10); Status gained `wakeups`, `boot_protocol_sets`
-and `devices` (55 bytes). Used by `bridgectl` and (from M7) the WebHID page, over USB
+and `devices`. Used by `bridgectl` and (from M7) the WebHID page, over USB
 interface 2 (vendor usage page `0xFF00`, usage `0x01`).
 
 Any change to this file must update `test_vectors.json` in the same commit and
@@ -62,14 +64,22 @@ On any error the response payload is empty.
 | Id | Name | Request payload | Response payload |
 | --- | --- | --- | --- |
 | 0x01 | GET_INFO | none | Info (42 bytes) |
-| 0x02 | GET_STATUS | none | Status (55 bytes) |
+| 0x02 | GET_STATUS | none | Status (57 bytes) |
 | 0x03 | LOG_SUBSCRIBE | `[enable u8]` (0/1) | none |
 | 0x04 | REBOOT | none | none; reboots ~50 ms after the response is sent |
 | 0x05 | REBOOT_BOOTSEL | none | none; reboots into the UF2 bootloader |
 | 0x06 | GET_SETTINGS | none | Settings list |
 | 0x07 | SET_SETTING | one Settings entry | the stored entry, echoed |
 | 0x10 | INJECT | see below; debug builds only | see below |
-| 0x20..0x24 | SCAN_START, SCAN_STOP, PAIR, FORGET, LIST_DEVICES | (M3) | |
+| 0x20 | SCAN_START | `[seconds u8]` 1..60 | none; SCAN_RESULT events, then DEVICE_STATE "scan complete". BUSY while pairing or Bluetooth isn't up; BAD_VALUE for 0 or > 60 |
+| 0x21 | SCAN_STOP | none | none |
+| 0x22 | PAIR | `[addr 6]` | none; DEVICE_STATE pairing, then PAIRING_PASSKEY or PAIRING_PIN if the keyboard needs one, then paired + connected, or failed. One pairing at a time (BUSY); gives up after 60 s |
+| 0x23 | FORGET | `[addr 6]`; `ff ff ff ff ff ff` = all | none; disconnects, deletes the link key and record, DEVICE_STATE forgotten. BAD_VALUE if not paired |
+| 0x24 | LIST_DEVICES | `[index u8]` | Device entry for that index, or just `[total][index]` past the end |
+
+Bluetooth commands return UNSUPPORTED when the radio failed to start.
+Addresses are 6 bytes, most significant first (the order they're written in:
+`DC:2C:26:A1:B2:C3` is `dc 2c 26 a1 b2 c3`).
 
 Commands with no request payload reject a non-empty one with BAD_LENGTH.
 
@@ -109,10 +119,17 @@ subscribe again.
 | 46 | 4 | wakeups (remote wakeup requests sent to the host) |
 | 50 | 4 | boot_protocol_sets (SET_PROTOCOL(boot) received on interface 0; BIOS diagnostics) |
 | 54 | 1 | devices (connected devices, Bluetooth and virtual) |
+| 55 | 1 | bt_state: 0 off, 1 starting, 2 working, 3 failed |
+| 56 | 1 | pairing_state: 0 idle, 1 scanning, 2 pairing |
 
 Reset reasons: 0 unknown, 1 power-on, 2 brown-out, 3 run-pin, 4 debugger,
 5 watchdog-timeout, 6 software (reboot command, picotool, bootrom),
 7 glitch, 8 rescue.
+
+### Device entry (LIST_DEVICES)
+
+`[total][index][addr 6][class of device u24][flags][slot, 0xFF = none][name...]`;
+flags bit 0 = connected. Name up to 24 bytes.
 
 ### Settings
 
@@ -122,12 +139,13 @@ GET_SETTINGS returns every setting in id order.
 | Id | Name | Size | Range | Default | Notes |
 | --- | --- | --- | --- | --- | --- |
 | 1 | force_6kro | 1 | 0..1 | 0 | keyboard reports always on interface 0 (M2) |
-| 2 | classic_supervision_ms | 2 | 500..32000 | 2000 | link supervision timeout (M3) |
+| 2 | classic_supervision_ms | 2 | 500..32000 | 2000 | link supervision timeout for new Classic links |
 | 3 | ble_supervision_ms | 2 | 500..32000 | 2000 | (M4) |
 | 4 | log_level | 1 | 0..4 | 1 | 0 debug, 1 info, 2 warn, 3 error, 4 none. Release builds compile debug out |
+| 5 | classic_led_mode | 1 | 0..4 | 0 | Classic LED output framing: 0 auto (match the keyboard's input reports), 1 interrupt no ID, 2 interrupt ID 1, 3 SET_REPORT no ID, 4 SET_REPORT ID 1. Diagnostics |
 
-Settings are kept in RAM until M3, when they move to the BTstack TLV flash
-store. SET_SETTING errors: UNSUPPORTED for an unknown id, BAD_LENGTH if
+Settings are saved to flash (BTstack's TLV store, tag `BRST`) on every
+change and loaded at boot; firmware updates keep them. SET_SETTING errors: UNSUPPORTED for an unknown id, BAD_LENGTH if
 `size` doesn't match the setting or the request length, BAD_VALUE if out of
 range. A failed SET_SETTING leaves the value unchanged.
 
@@ -159,10 +177,10 @@ isn't a virtual device, or a zero delay.
 | Id | Name | Payload |
 | --- | --- | --- |
 | 0x01 | LOG | `[level u8][flags u8][text, up to 57 bytes]` |
-| 0x02 | SCAN_RESULT | (M3) |
-| 0x03 | PAIRING_PASSKEY | (M3) |
-| 0x04 | PAIRING_PIN | (M3) |
-| 0x05 | DEVICE_STATE | (M3) |
+| 0x02 | SCAN_RESULT | `[addr 6][class of device u24][rssi i8, 127 = unknown][name...]`, name up to 49 bytes UTF-8. Only HID peripherals (major class 0x05); each device once per scan, again if its name arrives later |
+| 0x03 | PAIRING_PASSKEY | `[addr 6][passkey u32]`: the user types it (6 digits, leading zeros) on the keyboard, then Enter |
+| 0x04 | PAIRING_PIN | `[addr 6][pin ascii]`: legacy pairing; the user types the PIN then Enter |
+| 0x05 | DEVICE_STATE | `[addr 6][state][status][slot, 0xFF = none]`. State: 1 pairing, 2 paired, 3 connected, 4 disconnected, 5 failed (status = HCI error code), 6 forgotten, 7 scan complete (addr zero) |
 
 **LOG**: one log line, UTF-8, no trailing newline. Lines longer than 57 bytes
 are split across consecutive events; every chunk except the last has flag

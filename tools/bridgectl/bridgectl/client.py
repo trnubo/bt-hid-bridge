@@ -76,6 +76,27 @@ class Client:
     def reboot(self, bootsel: bool = False) -> None:
         self.request(proto.CMD_REBOOT_BOOTSEL if bootsel else proto.CMD_REBOOT)
 
+    # Bluetooth device management.
+    def scan_start(self, seconds: int) -> None:
+        self.request(proto.CMD_SCAN_START, bytes([seconds]))
+
+    def scan_stop(self) -> None:
+        self.request(proto.CMD_SCAN_STOP)
+
+    def pair(self, addr: bytes) -> None:
+        self.request(proto.CMD_PAIR, addr)
+
+    def forget(self, addr: bytes) -> None:
+        self.request(proto.CMD_FORGET, addr)
+
+    def list_devices(self) -> list:
+        first = proto.decode_device_entry(self.request(proto.CMD_LIST_DEVICES, b"\0").payload)
+        entries = [first] if first.addr is not None else []
+        for i in range(1, first.total):
+            entries.append(proto.decode_device_entry(
+                self.request(proto.CMD_LIST_DEVICES, bytes([i])).payload))
+        return entries
+
     # INJECT (debug builds): virtual devices.
     def inject(self, payload: bytes) -> bytes:
         return self.request(proto.CMD_INJECT, payload).payload

@@ -3,11 +3,11 @@ from __future__ import annotations
 
 import argparse
 import json
-import signal
 import sys
 
-from . import keys, proto
+from . import bt_cmds, keys, proto
 from .client import Client, DeviceError, TimeoutError_
+from .events import event_stream
 
 PROTOCOLS = {0: "boot", 1: "report"}
 LED_NAMES = ["num", "caps", "scroll", "compose", "kana"]
@@ -43,6 +43,9 @@ def cmd_status(c: Client, args) -> int:
     flags = _flags(st)
     leds = [n for b, n in enumerate(LED_NAMES) if st.leds & (1 << b)]
     data = {**flags,
+            "bluetooth": proto.BT_STATES[st.counters["bt_state"]] if st.counters["bt_state"] < 4 else None,
+            "pairing": proto.PAIRING_STATES[st.counters["pairing_state"]]
+            if st.counters["pairing_state"] < 3 else None,
             "protocol_if0": PROTOCOLS.get(st.protocol_if0, st.protocol_if0),
             "protocol_if1": PROTOCOLS.get(st.protocol_if1, st.protocol_if1),
             "leds": leds, "reset_reason": st.reset_reason_name, **st.counters}
@@ -53,7 +56,9 @@ def cmd_status(c: Client, args) -> int:
              f"leds      {', '.join(leds) or '-'}",
              f"reset     {st.reset_reason_name} (chip 0x{st.counters['reset_chip_raw']:08x},"
              f" wd 0x{st.counters['reset_wd_raw']:x})",
-             f"uptime    {st.counters['uptime_s']} s"]
+             f"uptime    {st.counters['uptime_s']} s",
+             f"bluetooth {proto.BT_STATES[st.counters['bt_state']] if st.counters['bt_state'] < 4 else '?'}"
+             f", {proto.PAIRING_STATES[st.counters['pairing_state']] if st.counters['pairing_state'] < 3 else '?'}"]
     for k in proto.STATUS_WORDS[1:8] + ["wakeups", "boot_protocol_sets", "devices"]:
         lines.append(f"{k:<17} {st.counters[k]}")
     _out(args, "\n".join(lines), data)
@@ -93,31 +98,13 @@ def cmd_logs(c: Client, args) -> int:
         c.set_setting("log_level", proto.LOG_LEVELS.index(args.level))
     c.subscribe_logs(True)
     asm = proto.LogAssembler()
-    # A SIGINT that lands inside hidapi's blocking read surfaces as
-    # OSError("read error") before Python's handler runs. Where possible, keep
-    # SIGINT blocked and poll for it between short reads instead.
-    sigmask = hasattr(signal, "pthread_sigmask")
-    if sigmask:
-        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
-    try:
-        while True:
-            if sigmask and signal.SIGINT in signal.sigpending():
-                signal.sigwait({signal.SIGINT})  # consume it
-                break
-            frame = c.next_event(timeout=0.2)
-            if frame is None or frame.cmd != proto.EVT_LOG:
-                continue
-            lost_before = asm.lost
-            done = asm.feed(frame)
-            if asm.lost != lost_before:
-                print(f"[{asm.lost - lost_before} log events lost]", flush=True)
-            if done:
-                print(done[1], flush=True)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        if sigmask:
-            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+    for frame in event_stream(c):
+        lost_before = asm.lost
+        done = asm.feed(frame)
+        if asm.lost != lost_before:
+            print(f"[{asm.lost - lost_before} log events lost]", flush=True)
+        if done:
+            print(done[1], flush=True)
     # The subscription is device-wide: this also stops other `logs` clients.
     try:
         c.subscribe_logs(False)
@@ -208,6 +195,7 @@ def build_parser() -> argparse.ArgumentParser:
     pl.set_defaults(fn=cmd_logs)
     sub.add_parser("reboot", help="restart the firmware").set_defaults(fn=cmd_reboot)
     sub.add_parser("bootsel", help="restart into the UF2 bootloader").set_defaults(fn=cmd_reboot)
+    bt_cmds.add_parsers(sub)
     _add_inject_parser(sub)
     sub.add_parser("selftest", help="check the keyboard pipeline end to end (debug "
                    "firmware; input is grabbed so it never reaches the desktop)"

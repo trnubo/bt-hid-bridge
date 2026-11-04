@@ -76,7 +76,8 @@ class FakeBridge:
             words = [0] * 12
             words[3] = self.dropped
             return (bytes([0x01, 1, 1, self.leds, 6, 0]) +
-                    b"".join(w.to_bytes(4, "little") for w in words) + bytes([len(self.slots)]))
+                    b"".join(w.to_bytes(4, "little") for w in words) +
+                    bytes([len(self.slots), 2, 0]))
         if req.cmd == proto.CMD_SET_SETTING:
             self.force_6kro = req.payload[2]
             self._route()

@@ -182,6 +182,64 @@ static void test_inject_passes_through(void) {
     TEST_ASSERT_EQUAL_HEX8(0xAB, r.payload[0]);
 }
 
+static uint8_t bt_last_cmd;
+static uint8_t bt_last_arg[6];
+static proto_st_t bt_scan(uint8_t d) {
+    bt_last_cmd = PROTO_CMD_SCAN_START;
+    bt_last_arg[0] = d;
+    return PROTO_ST_OK;
+}
+static proto_st_t bt_stop(void) {
+    bt_last_cmd = PROTO_CMD_SCAN_STOP;
+    return PROTO_ST_OK;
+}
+static proto_st_t bt_pair(const uint8_t a[6]) {
+    bt_last_cmd = PROTO_CMD_PAIR;
+    memcpy(bt_last_arg, a, 6);
+    return PROTO_ST_BUSY;
+}
+static proto_st_t bt_forget(const uint8_t a[6]) {
+    bt_last_cmd = PROTO_CMD_FORGET;
+    memcpy(bt_last_arg, a, 6);
+    return PROTO_ST_OK;
+}
+static proto_st_t bt_list(uint8_t index, uint8_t *out, size_t *len) {
+    bt_last_cmd = PROTO_CMD_LIST_DEVICES;
+    out[0] = 5;
+    out[1] = index;
+    *len = 2;
+    return PROTO_ST_OK;
+}
+static const cmd_bt_t k_bt = {bt_scan, bt_stop, bt_pair, bt_forget, bt_list};
+
+static void test_bt_unsupported_without_hooks(void) {
+    const uint8_t d[] = {10};
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_UNSUPPORTED, run(request(PROTO_CMD_SCAN_START, 1, d, 1)).status);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_UNSUPPORTED, run(request(PROTO_CMD_LIST_DEVICES, 1, d, 1)).status);
+}
+
+static void test_bt_dispatch_and_lengths(void) {
+    s_env.bt = &k_bt;
+    const uint8_t addr[6] = {1, 2, 3, 4, 5, 6}, d[] = {10};
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, run(request(PROTO_CMD_SCAN_START, 1, d, 1)).status);
+    TEST_ASSERT_EQUAL_UINT8(10, bt_last_arg[0]);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, run(request(PROTO_CMD_SCAN_STOP, 2, NULL, 0)).status);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_CMD_SCAN_STOP, bt_last_cmd);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BUSY, run(request(PROTO_CMD_PAIR, 3, addr, 6)).status);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(addr, bt_last_arg, 6);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, run(request(PROTO_CMD_FORGET, 4, addr, 6)).status);
+    proto_frame_t r = run(request(PROTO_CMD_LIST_DEVICES, 5, d, 1));
+    TEST_ASSERT_EQUAL_UINT8(2, r.len);
+    TEST_ASSERT_EQUAL_UINT8(10, r.payload[1]);
+    bt_last_cmd = 0;
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_SCAN_START, 6, NULL, 0)).status);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_SCAN_STOP, 6, d, 1)).status);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_PAIR, 7, addr, 5)).status);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_FORGET, 8, addr, 5)).status);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_LIST_DEVICES, 9, NULL, 0)).status);
+    TEST_ASSERT_EQUAL_UINT8(0, bt_last_cmd);
+}
+
 static void test_non_request_ignored(void) {
     proto_frame_t req = request(PROTO_CMD_GET_INFO, 1, NULL, 0);
     proto_frame_t resp;
@@ -205,6 +263,8 @@ int main(void) {
     RUN_TEST(test_unknown_command);
     RUN_TEST(test_inject_unsupported_without_hook);
     RUN_TEST(test_inject_passes_through);
+    RUN_TEST(test_bt_unsupported_without_hooks);
+    RUN_TEST(test_bt_dispatch_and_lengths);
     RUN_TEST(test_non_request_ignored);
     return UNITY_END();
 }

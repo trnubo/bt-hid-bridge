@@ -1,5 +1,5 @@
 {
- "protocol_version": 2,
+ "protocol_version": 3,
  "frames": [
   {
    "name": "get_info request",
@@ -25,8 +25,8 @@
    "cmd": 6,
    "seq": 3,
    "status": 0,
-   "payload": "0101000202d0070302d007040101",
-   "bytes": "020603000e0101000202d0070302d007040101000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+   "payload": "0101000202d0070302d007040101050100",
+   "bytes": "02060300110101000202d0070302d007040101050100000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
   },
   {
    "name": "unknown command response",
@@ -94,7 +94,7 @@
    "build_flags": 4,
    "git": "6d8b6950ec86",
    "board": "pico2_w",
-   "payload": "02000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
+   "payload": "03000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
   },
   {
    "name": "debug dirty",
@@ -106,7 +106,7 @@
    "build_flags": 7,
    "git": "6d8b6950ec86-dirty",
    "board": "pico2_w",
-   "payload": "0201020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
+   "payload": "0301020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
   },
   {
    "name": "truncated strings",
@@ -118,7 +118,7 @@
    "build_flags": 0,
    "git": "0123456789abcdef0123456789",
    "board": "a-very-long-board-name",
-   "payload": "0200000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
+   "payload": "0300000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
   }
  ],
  "status": [
@@ -142,7 +142,9 @@
    "wakeups": 3,
    "devices": 2,
    "boot_protocol_sets": 1,
-   "payload": "0d0001020600100e00000a0000001400000000000000050000000600000001000000020000000000010001000000030000000100000002"
+   "bt_state": 2,
+   "pairing_state": 1,
+   "payload": "0d0001020600100e00000a00000014000000000000000500000006000000010000000200000000000100010000000300000001000000020201"
   },
   {
    "name": "extremes",
@@ -164,7 +166,9 @@
    "wakeups": 4294967295,
    "devices": 4,
    "boot_protocol_sets": 2147483649,
-   "payload": "010101000100ffffffff7856341200000000efbeadde000000000000000000000000000000000000000000000000ffffffff0100008004"
+   "bt_state": 3,
+   "pairing_state": 2,
+   "payload": "010101000100ffffffff7856341200000000efbeadde000000000000000000000000000000000000000000000000ffffffff01000080040302"
   }
  ],
  "settings": [
@@ -174,9 +178,10 @@
     "force_6kro": 0,
     "classic_supervision_ms": 2000,
     "ble_supervision_ms": 2000,
-    "log_level": 1
+    "log_level": 1,
+    "classic_led_mode": 0
    },
-   "payload": "0101000202d0070302d007040101"
+   "payload": "0101000202d0070302d007040101050100"
   },
   {
    "name": "modified",
@@ -184,9 +189,10 @@
     "force_6kro": 1,
     "classic_supervision_ms": 500,
     "ble_supervision_ms": 32000,
-    "log_level": 0
+    "log_level": 0,
+    "classic_led_mode": 3
    },
-   "payload": "0101010202f4010302007d040100"
+   "payload": "0101010202f4010302007d040100050103"
   }
  ],
  "set_setting": [
@@ -248,6 +254,18 @@
    "name": "empty",
    "request": "",
    "status": 2,
+   "echo": ""
+  },
+  {
+   "name": "classic_led_mode 4",
+   "request": "050104",
+   "status": 0,
+   "echo": "050104"
+  },
+  {
+   "name": "classic_led_mode 5 out of range",
+   "request": "050105",
+   "status": 3,
    "echo": ""
   }
  ],
@@ -370,6 +388,136 @@
    "name": "schedule zero delay",
    "request": "0700000004",
    "status": 3
+  }
+ ],
+ "scan_result": [
+  {
+   "name": "keyboard with name",
+   "addr": "dc2c26a1b2c3",
+   "cod": 9536,
+   "rssi": -58,
+   "text": "Keychron K2",
+   "payload": "dc2c26a1b2c3402500c64b65796368726f6e204b32"
+  },
+  {
+   "name": "no name, rssi unknown",
+   "addr": "001122334455",
+   "cod": 1408,
+   "rssi": 127,
+   "text": "",
+   "payload": "0011223344558005007f"
+  },
+  {
+   "name": "name truncated to 49",
+   "addr": "dc2c26a1b2c3",
+   "cod": 1472,
+   "rssi": -1,
+   "text": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN",
+   "payload": "dc2c26a1b2c3c00500ff4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e4e"
+  }
+ ],
+ "passkey": [
+  {
+   "name": "passkey",
+   "addr": "dc2c26a1b2c3",
+   "passkey": 123456,
+   "payload": "dc2c26a1b2c340e20100"
+  },
+  {
+   "name": "leading zeros",
+   "addr": "dc2c26a1b2c3",
+   "passkey": 42,
+   "payload": "dc2c26a1b2c32a000000"
+  }
+ ],
+ "pin": [
+  {
+   "name": "legacy 0000",
+   "addr": "dc2c26a1b2c3",
+   "pin": "0000",
+   "payload": "dc2c26a1b2c330303030"
+  }
+ ],
+ "device_state": [
+  {
+   "name": "connected slot 2",
+   "addr": "dc2c26a1b2c3",
+   "state": 3,
+   "status": 0,
+   "slot": 2,
+   "payload": "dc2c26a1b2c3030002"
+  },
+  {
+   "name": "failed auth",
+   "addr": "dc2c26a1b2c3",
+   "state": 5,
+   "status": 5,
+   "slot": 255,
+   "payload": "dc2c26a1b2c30505ff"
+  },
+  {
+   "name": "scan complete",
+   "addr": "000000000000",
+   "state": 7,
+   "status": 0,
+   "slot": 255,
+   "payload": "0000000000000700ff"
+  }
+ ],
+ "device_entry": [
+  {
+   "name": "connected",
+   "total": 2,
+   "index": 0,
+   "addr": "dc2c26a1b2c3",
+   "cod": 9536,
+   "connected": true,
+   "slot": 1,
+   "text": "Keychron K2",
+   "payload": "0200dc2c26a1b2c340250001014b65796368726f6e204b32"
+  },
+  {
+   "name": "offline no name",
+   "total": 2,
+   "index": 1,
+   "addr": "001122334455",
+   "cod": 0,
+   "connected": false,
+   "slot": 255,
+   "text": "",
+   "payload": "020100112233445500000000ff"
+  }
+ ],
+ "bt_requests": [
+  {
+   "name": "scan 10 s",
+   "cmd": 32,
+   "request": "0a"
+  },
+  {
+   "name": "scan stop",
+   "cmd": 33,
+   "request": ""
+  },
+  {
+   "name": "pair",
+   "cmd": 34,
+   "request": "dc2c26a1b2c3"
+  },
+  {
+   "name": "forget one",
+   "cmd": 35,
+   "request": "dc2c26a1b2c3"
+  },
+  {
+   "name": "forget all",
+   "cmd": 35,
+   "request": "ffffffffffff"
+  },
+  {
+   "name": "list index 3",
+   "cmd": 36,
+   "request": "03"
   }
  ]
 }

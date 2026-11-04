@@ -159,13 +159,13 @@ A key held when a device drops must be released on the host, or it auto-repeats 
 
 - On device disconnect or link loss: clear that device's state, recompute, send the merged report immediately.
 - On USB bus reset or resume: re-send the current merged state.
-- Link loss is only detected after the link supervision timeout. Set short timeouts (configurable; start with ~2 s Classic, ~2 s BLE) and tune in M5.
+- Link loss is only detected after the link supervision timeout. Set short timeouts (configurable; start with ~2 s Classic, ~2 s BLE) and tune in M5. Only the central sets it: keyboards that page the bridge to reconnect usually switch roles after the link is up, and BTstack writes the timeout only at connection complete, so the bridge writes it again after the role switch.
 
 ### 5.5 Lock-key LEDs
 
 - Accept LED output reports from interface 0 and interface 1 (OSes may send to either or both).
 - Store the latest LED state.
-- Fan it out to every connected keyboard: Classic via `SET_REPORT` on the HID control channel, BLE via a write to the output report characteristic.
+- Fan it out to every connected keyboard: Classic via an output report on the HID interrupt channel (`DATA|Output`, as Linux and Windows send LEDs; some keyboards ignore `SET_REPORT` on the control channel), framed like the keyboard's own input reports (with report ID 1 if it sends them, see §6.3); BLE via a write to the output report characteristic. Setting `classic_led_mode` can force another framing for diagnosis.
 - Push the stored state to each keyboard when it **connects or reconnects**.
 
 ### 5.6 Remote wakeup
@@ -213,6 +213,7 @@ picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
 
 ### 6.3 HID data
 - Classic: BTstack HID host (see `hid_host_demo.c`). M3 uses boot protocol; M6 adds report protocol with report-descriptor parsing for media keys and devices that refuse boot protocol.
+- Some keyboards accept `SET_PROTOCOL(boot)` but keep sending report-protocol framing (Keychron K10 Pro: keyboard reports as ID 1 with the boot layout, plus other report IDs). Once a connection shows ID-1 framing, only ID 1 is parsed as a keyboard report; other IDs are dropped (counted) until M6, never read as boot reports.
 - BLE: BTstack HIDS client (HID over GATT), report mode with the device's report map.
 - All report parsing lives in core/ (pure functions over byte buffers) and is fuzzed.
 

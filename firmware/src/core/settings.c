@@ -19,6 +19,7 @@ static const setting_desc_t k_settings[] = {
     {SETTING_CLASSIC_SUPERVISION_MS, 2, 500, 32000, 2000},
     {SETTING_BLE_SUPERVISION_MS, 2, 500, 32000, 2000},
     {SETTING_LOG_LEVEL, 1, LOG_LEVEL_DEBUG, LOG_LEVEL_NONE, LOG_LEVEL_INFO},
+    {SETTING_CLASSIC_LED_MODE, 1, 0, 4, 0},
 };
 #define SETTINGS_COUNT (sizeof k_settings / sizeof k_settings[0])
 
@@ -35,6 +36,7 @@ static uint16_t get_value(const settings_t *s, uint8_t id) {
     case SETTING_CLASSIC_SUPERVISION_MS: return s->classic_supervision_ms;
     case SETTING_BLE_SUPERVISION_MS: return s->ble_supervision_ms;
     case SETTING_LOG_LEVEL: return s->log_level;
+    case SETTING_CLASSIC_LED_MODE: return s->classic_led_mode;
     default: return 0;
     }
 }
@@ -45,6 +47,7 @@ static void put_value(settings_t *s, uint8_t id, uint16_t v) {
     case SETTING_CLASSIC_SUPERVISION_MS: s->classic_supervision_ms = v; break;
     case SETTING_BLE_SUPERVISION_MS: s->ble_supervision_ms = v; break;
     case SETTING_LOG_LEVEL: s->log_level = (uint8_t)v; break;
+    case SETTING_CLASSIC_LED_MODE: s->classic_led_mode = (uint8_t)v; break;
     default: break;
     }
 }

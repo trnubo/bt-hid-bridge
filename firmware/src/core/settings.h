@@ -13,6 +13,7 @@ typedef enum {
     SETTING_CLASSIC_SUPERVISION_MS = 2, // u16 ms
     SETTING_BLE_SUPERVISION_MS = 3,     // u16 ms
     SETTING_LOG_LEVEL = 4,              // u8 log_level_t (UART and log stream)
+    SETTING_CLASSIC_LED_MODE = 5,       // u8 0 auto, 1..4 forced (bt_led_format_t + 1)
 } setting_id_t;
 
 typedef struct {
@@ -20,6 +21,7 @@ typedef struct {
     uint16_t classic_supervision_ms;
     uint16_t ble_supervision_ms;
     uint8_t log_level;
+    uint8_t classic_led_mode;
 } settings_t;
 
 void settings_defaults(settings_t *s);

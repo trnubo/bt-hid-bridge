@@ -25,7 +25,7 @@ int main(void) {
              (unsigned long)reset_reason_raw(),
              (unsigned long)reset_reason_watchdog_raw());
 
-    // Initialises the CYW43 (needed for the LED, later for Bluetooth).
+    // Initialises the CYW43 and BTstack (with BTstack linked in).
     // Wi-Fi is never enabled.
     bool cyw43_ok = cyw43_arch_init() == 0;
     if (!cyw43_ok) {
@@ -34,7 +34,7 @@ int main(void) {
     status_led_init(cyw43_ok);
 
     tud_init(0);
-    app_init();
+    app_init(cyw43_ok);
     watchdog_enable(WATCHDOG_TIMEOUT_MS, true);
     LOG_INFO("init done");
 

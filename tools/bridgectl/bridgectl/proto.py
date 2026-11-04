@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 FRAME_SIZE = 64
 HEADER_SIZE = 5
 PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE
@@ -21,6 +21,11 @@ CMD_REBOOT_BOOTSEL = 0x05
 CMD_GET_SETTINGS = 0x06
 CMD_SET_SETTING = 0x07
 CMD_INJECT = 0x10
+CMD_SCAN_START = 0x20
+CMD_SCAN_STOP = 0x21
+CMD_PAIR = 0x22
+CMD_FORGET = 0x23
+CMD_LIST_DEVICES = 0x24
 
 INJECT_CONNECT = 1
 INJECT_KEYBOARD = 2
@@ -33,6 +38,17 @@ INJECT_SCHEDULE = 7
 DEVICE_KINDS = ["none", "virtual", "classic", "ble"]
 
 EVT_LOG = 0x01
+EVT_SCAN_RESULT = 0x02
+EVT_PAIRING_PASSKEY = 0x03
+EVT_PAIRING_PIN = 0x04
+EVT_DEVICE_STATE = 0x05
+
+DEVICE_STATES = {1: "pairing", 2: "paired", 3: "connected", 4: "disconnected",
+                 5: "failed", 6: "forgotten", 7: "scan complete"}
+BT_STATES = ["off", "starting", "working", "failed"]
+PAIRING_STATES = ["idle", "scanning", "pairing"]
+RSSI_UNKNOWN = 127
+FORGET_ALL = bytes([0xFF] * 6)
 
 STATUS_NAMES = {
     0: "ok",
@@ -69,6 +85,7 @@ SETTINGS = [
     SettingDef(2, "classic_supervision_ms", 2),
     SettingDef(3, "ble_supervision_ms", 2),
     SettingDef(4, "log_level", 1),
+    SettingDef(5, "classic_led_mode", 1),  # 0 auto; 1..4 forced LED framing (diagnostics)
 ]
 SETTINGS_BY_NAME = {s.name: s for s in SETTINGS}
 SETTINGS_BY_ID = {s.id: s for s in SETTINGS}
@@ -133,7 +150,7 @@ def decode_info(p: bytes) -> Info:
 STATUS_WORDS = ["uptime_s", "reports_in", "reports_out", "reports_dropped", "cfg_rx",
                 "cfg_tx", "cfg_errors", "events_dropped", "reset_chip_raw", "reset_wd_raw",
                 "wakeups", "boot_protocol_sets"]
-STATUS_SIZE = 55
+STATUS_SIZE = 57
 
 
 @dataclass
@@ -158,6 +175,8 @@ def decode_status(p: bytes) -> Status:
     words = struct.unpack_from(f"<{len(STATUS_WORDS)}I", p, 6)
     counters = dict(zip(STATUS_WORDS, words))
     counters["devices"] = p[54]
+    counters["bt_state"] = p[55]
+    counters["pairing_state"] = p[56]
     return Status(p[0], p[1], p[2], p[3], p[4], counters)
 
 
@@ -181,6 +200,96 @@ def decode_settings(p: bytes) -> dict:
 def encode_setting(name: str, value: int) -> bytes:
     s = SETTINGS_BY_NAME[name]
     return bytes([s.id, s.size]) + int(value).to_bytes(s.size, "little")
+
+
+def parse_addr(text: str) -> bytes:
+    """'DC:2C:26:A1:B2:C3' -> 6 bytes, most significant first."""
+    parts = text.replace("-", ":").split(":")
+    if len(parts) != 6 or not all(len(p) == 2 for p in parts):
+        raise ValueError(f"bad Bluetooth address {text!r} (want AA:BB:CC:DD:EE:FF)")
+    return bytes(int(p, 16) for p in parts)
+
+
+def format_addr(addr: bytes) -> str:
+    return ":".join(f"{b:02X}" for b in addr)
+
+
+def cod_kind(cod: int) -> str:
+    if (cod >> 8) & 0x1F != 0x05:
+        return "other"
+    return {0: "peripheral", 1: "keyboard", 2: "mouse", 3: "keyboard+mouse"}[(cod >> 6) & 3]
+
+
+def _u24(p: bytes, off: int) -> int:
+    return p[off] | (p[off + 1] << 8) | (p[off + 2] << 16)
+
+
+@dataclass
+class ScanResult:
+    addr: bytes
+    cod: int
+    rssi: int | None
+    name: str
+
+
+def decode_scan_result(p: bytes) -> ScanResult:
+    if len(p) < 10:
+        raise DecodeError("len", "SCAN_RESULT too short")
+    rssi = struct.unpack_from("b", p, 9)[0]
+    return ScanResult(bytes(p[:6]), _u24(p, 6), None if rssi == RSSI_UNKNOWN else rssi,
+                      p[10:].decode("utf-8", "replace"))
+
+
+def decode_passkey(p: bytes) -> tuple:
+    if len(p) < 10:
+        raise DecodeError("len", "PAIRING_PASSKEY too short")
+    return bytes(p[:6]), struct.unpack_from("<I", p, 6)[0]
+
+
+def decode_pin(p: bytes) -> tuple:
+    if len(p) < 6:
+        raise DecodeError("len", "PAIRING_PIN too short")
+    return bytes(p[:6]), p[6:].decode("ascii", "replace")
+
+
+@dataclass
+class DeviceState:
+    addr: bytes
+    state: int
+    status: int
+    slot: int | None
+
+    @property
+    def state_name(self) -> str:
+        return DEVICE_STATES.get(self.state, f"state {self.state}")
+
+
+def decode_device_state(p: bytes) -> DeviceState:
+    if len(p) < 9:
+        raise DecodeError("len", "DEVICE_STATE too short")
+    return DeviceState(bytes(p[:6]), p[6], p[7], None if p[8] == 0xFF else p[8])
+
+
+@dataclass
+class DeviceEntry:
+    total: int
+    index: int
+    addr: bytes | None = None
+    cod: int = 0
+    connected: bool = False
+    slot: int | None = None
+    name: str = ""
+
+
+def decode_device_entry(p: bytes) -> DeviceEntry:
+    if len(p) < 2:
+        raise DecodeError("len", "LIST_DEVICES response too short")
+    if len(p) == 2:  # index past the end: just the total
+        return DeviceEntry(p[0], p[1])
+    if len(p) < 13:
+        raise DecodeError("len", "LIST_DEVICES entry too short")
+    return DeviceEntry(p[0], p[1], bytes(p[2:8]), _u24(p, 8), bool(p[11] & 1),
+                       None if p[12] == 0xFF else p[12], p[13:].decode("utf-8", "replace"))
 
 
 def inject_connect() -> bytes:
@@ -233,7 +342,11 @@ def encode_log(level: int, more: bool, text: str) -> bytes:
 
 
 class LogAssembler:
-    """Joins LOG event chunks into lines and tracks event sequence gaps."""
+    """Joins LOG event chunks into lines and tracks event sequence gaps.
+
+    Every event type shares one sequence counter, so feed it all events, not
+    only LOG ones; non-LOG events just advance the expected seq.
+    """
 
     def __init__(self):
         self._parts: list = []
@@ -246,6 +359,8 @@ class LogAssembler:
             self.lost += (frame.seq - self._expected_seq) & 0xFF
             self._parts = []  # the line we were building lost a chunk
         self._expected_seq = (frame.seq + 1) & 0xFF
+        if frame.cmd != EVT_LOG:
+            return None
         chunk = decode_log(frame.payload)
         self._parts.append(chunk.text)
         if chunk.more:

@@ -26,7 +26,7 @@ typedef struct {
 typedef struct {
     uint32_t reports_in;      // device reports accepted
     uint32_t reports_out;     // HID input reports sent to the host
-    uint32_t reports_dropped; // unknown device; keys > 0x7F on the NKRO route
+    uint32_t reports_dropped; // unknown device; unparseable; keys > 0x7F on NKRO
     uint32_t wakeups;         // remote wakeup requests
     uint32_t boot_protocol_sets; // SET_PROTOCOL(boot) on interface 0 (BIOS diagnostics)
 } hub_counters_t;
@@ -68,5 +68,8 @@ bool hub_boot_route(const hub_t *h);
 bool hub_next_report(hub_t *h, uint8_t iface, hid_report_t *out);
 void hub_report_sent(hub_t *h, const hid_report_t *rep);
 uint8_t hub_get_report(const hub_t *h, uint8_t iface, uint8_t report_id, uint8_t *out);
+
+// A device report that couldn't be parsed (counted, never silent).
+void hub_report_dropped(hub_t *h);
 
 #endif

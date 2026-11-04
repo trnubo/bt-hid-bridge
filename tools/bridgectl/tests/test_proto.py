@@ -45,7 +45,8 @@ def test_status(v):
     s = proto.decode_status(bytes.fromhex(v["payload"]))
     assert (s.flags, s.protocol_if0, s.protocol_if1, s.leds, s.reset_reason) == (
         v["flags"], v["protocol_if0"], v["protocol_if1"], v["leds"], v["reset_reason"])
-    assert s.counters == {k: v[k] for k in proto.STATUS_WORDS + ["devices"]}
+    assert s.counters == {k: v[k] for k in
+                          proto.STATUS_WORDS + ["devices", "bt_state", "pairing_state"]}
 
 
 @pytest.mark.parametrize("v", VECTORS["settings"], ids=lambda v: v["name"])
@@ -94,6 +95,65 @@ def test_inject_keyboard_too_many_keys():
         proto.inject_keyboard(0, 0, range(57))
 
 
+@pytest.mark.parametrize("v", VECTORS["scan_result"], ids=lambda v: v["name"])
+def test_scan_result(v):
+    r = proto.decode_scan_result(bytes.fromhex(v["payload"]))
+    assert r.addr.hex() == v["addr"] and r.cod == v["cod"]
+    assert r.rssi == (None if v["rssi"] == 127 else v["rssi"])
+    assert r.name == v["text"][:49]
+
+
+@pytest.mark.parametrize("v", VECTORS["passkey"], ids=lambda v: v["name"])
+def test_passkey(v):
+    assert proto.decode_passkey(bytes.fromhex(v["payload"])) == (bytes.fromhex(v["addr"]),
+                                                                   v["passkey"])
+
+
+@pytest.mark.parametrize("v", VECTORS["pin"], ids=lambda v: v["name"])
+def test_pin(v):
+    assert proto.decode_pin(bytes.fromhex(v["payload"])) == (bytes.fromhex(v["addr"]), v["pin"])
+
+
+@pytest.mark.parametrize("v", VECTORS["device_state"], ids=lambda v: v["name"])
+def test_device_state(v):
+    s = proto.decode_device_state(bytes.fromhex(v["payload"]))
+    assert (s.addr.hex(), s.state, s.status) == (v["addr"], v["state"], v["status"])
+    assert s.slot == (None if v["slot"] == 255 else v["slot"])
+
+
+@pytest.mark.parametrize("v", VECTORS["device_entry"], ids=lambda v: v["name"])
+def test_device_entry(v):
+    e = proto.decode_device_entry(bytes.fromhex(v["payload"]))
+    assert (e.total, e.index, e.addr.hex(), e.cod, e.connected, e.name) == (
+        v["total"], v["index"], v["addr"], v["cod"], v["connected"], v["text"])
+    assert e.slot == (None if v["slot"] == 255 else v["slot"])
+
+
+def test_device_entry_past_end():
+    e = proto.decode_device_entry(bytes([0, 0]))
+    assert (e.total, e.addr) == (0, None)
+
+
+@pytest.mark.parametrize("v", VECTORS["bt_requests"], ids=lambda v: v["name"])
+def test_bt_request_payloads(v):
+    if v["cmd"] in (proto.CMD_PAIR, proto.CMD_FORGET) and v["request"] != "ffffffffffff":
+        addr = proto.format_addr(bytes.fromhex(v["request"]))
+        assert proto.parse_addr(addr).hex() == v["request"]
+
+
+@pytest.mark.parametrize("text", ["DC:2C:26:A1:B2", "DC:2C:26:A1:B2:C3:00", "DC:2C:26:A1:B2:XX", "x"])
+def test_parse_addr_rejects(text):
+    with pytest.raises(ValueError):
+        proto.parse_addr(text)
+
+
+def test_cod_kind():
+    assert proto.cod_kind(0x002540) == "keyboard"
+    assert proto.cod_kind(0x000580) == "mouse"
+    assert proto.cod_kind(0x0005C0) == "keyboard+mouse"
+    assert proto.cod_kind(0x5A020C) == "other"
+
+
 def _log_event(seq, text, more=False):
     return proto.Frame(proto.TYPE_EVENT, proto.EVT_LOG, seq, 0, proto.encode_log(1, more, text))
 
@@ -113,6 +173,16 @@ def test_log_assembler_counts_gaps_and_wraps():
     assert asm.lost == 0
     asm.feed(_log_event(3, "d"))  # 1 and 2 missing
     assert asm.lost == 2
+
+
+def test_log_assembler_other_events_are_not_gaps():
+    """Seen on hardware: a DEVICE_STATE between log lines read as '1 lost'."""
+    asm = proto.LogAssembler()
+    asm.feed(_log_event(0, "forgot"))
+    other = proto.Frame(proto.TYPE_EVENT, proto.EVT_DEVICE_STATE, 1, 0, bytes(9))
+    assert asm.feed(other) is None
+    assert asm.feed(_log_event(2, "disconnected")) == (1, "disconnected")
+    assert asm.lost == 0
 
 
 def test_log_assembler_drops_partial_line_on_gap():

@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "core/proto.h"
+#include "core/proto_bt.h"
 #include "core/proto_payload.h"
 #include "core/settings.h"
 #include "test_vectors.h"
@@ -93,6 +94,8 @@ static void test_status(void) {
             .wakeups = v->words[10],
             .boot_protocol_sets = v->words[11],
             .devices = v->devices,
+            .bt_state = v->bt_state,
+            .pairing_state = v->pairing_state,
         };
         uint8_t out[PROTO_PAYLOAD_MAX];
         TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, proto_status_encode(&st, out), v->name);
@@ -104,7 +107,7 @@ static void test_settings_encode(void) {
     for (size_t i = 0; i < TV_SETTINGS_COUNT; i++) {
         const tv_settings_t *v = &tv_settings[i];
         settings_t s = {v->force_6kro, v->classic_supervision_ms, v->ble_supervision_ms,
-                        v->log_level};
+                        v->log_level, v->classic_led_mode};
         uint8_t out[PROTO_PAYLOAD_MAX];
         TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, settings_encode_all(&s, out, sizeof out),
                                          v->name);
@@ -132,6 +135,42 @@ static void test_log(void) {
     }
 }
 
+static void test_bt_events(void) {
+    uint8_t out[PROTO_PAYLOAD_MAX];
+    for (size_t i = 0; i < TV_SCAN_RESULTS_COUNT; i++) {
+        const tv_scan_result_t *v = &tv_scan_results[i];
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(
+            v->len, proto_scan_result_encode(v->addr, v->cod, v->rssi, v->text, out), v->name);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+    for (size_t i = 0; i < TV_PASSKEYS_COUNT; i++) {
+        const tv_passkey_t *v = &tv_passkeys[i];
+        TEST_ASSERT_EQUAL_size_t(v->len, proto_passkey_encode(v->addr, v->passkey, out));
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+    for (size_t i = 0; i < TV_PINS_COUNT; i++) {
+        const tv_pin_t *v = &tv_pins[i];
+        TEST_ASSERT_EQUAL_size_t(v->len, proto_pin_encode(v->addr, v->pin, out));
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+    for (size_t i = 0; i < TV_DEVICE_STATES_COUNT; i++) {
+        const tv_device_state_t *v = &tv_device_states[i];
+        TEST_ASSERT_EQUAL_size_t(v->len, proto_device_state_encode(v->addr, v->state, v->status,
+                                                                   v->slot, out));
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+    for (size_t i = 0; i < TV_DEVICE_ENTRIES_COUNT; i++) {
+        const tv_device_entry_t *v = &tv_device_entries[i];
+        bond_t b = {.cod = v->cod};
+        memcpy(b.addr, v->addr, 6);
+        strncpy(b.name, v->text, BOND_NAME_MAX);
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(
+            v->len, proto_device_entry_encode(v->total, v->index, &b, v->connected, v->slot, out),
+            v->name);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_protocol_version_matches);
@@ -143,5 +182,6 @@ int main(void) {
     RUN_TEST(test_settings_encode);
     RUN_TEST(test_settings_defaults_match_vector);
     RUN_TEST(test_log);
+    RUN_TEST(test_bt_events);
     return UNITY_END();
 }

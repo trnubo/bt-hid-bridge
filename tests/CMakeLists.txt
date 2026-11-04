@@ -56,6 +56,10 @@ bridge_test(test_devices)
 bridge_test(test_kb_merge)
 bridge_test(test_hub)
 bridge_test(test_inject)
+bridge_test(test_bt_report)
+bridge_test(test_bonds)
+bridge_test(test_pairing)
+bridge_test(test_bt_conn)
 
 # Descriptor check: dump report descriptors, decode with hid-decode, diff
 # against the checked-in expected output (SPEC §8.1).

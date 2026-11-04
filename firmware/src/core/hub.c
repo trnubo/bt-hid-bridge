@@ -147,6 +147,10 @@ void hub_report_sent(hub_t *h, const hid_report_t *rep) {
     h->counters.reports_out++;
 }
 
+void hub_report_dropped(hub_t *h) {
+    h->counters.reports_dropped++;
+}
+
 uint8_t hub_get_report(const hub_t *h, uint8_t iface, uint8_t report_id, uint8_t *out) {
     return router_current(&h->merged, hub_boot_route(h), iface, report_id, out);
 }

@@ -1,0 +1,80 @@
+// Discovery and pairing policy (SPEC §6.2, §6.4). One device at a time,
+// started explicitly from the config interface. The BTstack adapter runs the
+// actions through pairing_io_t and reports what happened back.
+#ifndef CORE_PAIRING_H
+#define CORE_PAIRING_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "core/bonds.h"
+#include "core/proto.h"
+
+#define PAIRING_TIMEOUT_MS 60000u
+#define PAIRING_SCAN_MAX_S 60u
+#define PAIRING_SEEN_MAX 16u
+
+typedef enum {
+    PAIRING_IDLE = 0,
+    PAIRING_SCANNING = 1,
+    PAIRING_CONNECTING = 2, // pairing + HID connection in progress
+} pairing_state_t;
+
+// DEVICE_STATE event states (PROTOCOL.md).
+typedef enum {
+    DEV_STATE_PAIRING = 1,
+    DEV_STATE_PAIRED = 2,
+    DEV_STATE_CONNECTED = 3,
+    DEV_STATE_DISCONNECTED = 4,
+    DEV_STATE_FAILED = 5,
+    DEV_STATE_FORGOTTEN = 6,
+    DEV_STATE_SCAN_COMPLETE = 7, // addr all zero
+} dev_state_t;
+
+typedef struct {
+    bool (*start_inquiry)(uint8_t duration_s);
+    void (*stop_inquiry)(void);
+    void (*set_discoverable)(bool on);
+    bool (*connect)(const uint8_t addr[6]); // start pairing + HID connection
+    void (*device_state)(const uint8_t addr[6], dev_state_t state, uint8_t status);
+} pairing_io_t;
+
+typedef struct {
+    uint8_t addr[6];
+    uint32_t cod;
+    char name[BOND_NAME_MAX + 1u];
+} pairing_seen_t;
+
+typedef struct {
+    pairing_state_t state;
+    uint8_t target[6];
+    uint32_t deadline_ms;
+    pairing_seen_t seen[PAIRING_SEEN_MAX];
+    uint8_t seen_count;
+    pairing_io_t io;
+} pairing_t;
+
+void pairing_init(pairing_t *p, const pairing_io_t *io);
+
+// Major class 0x05 (Peripheral): keyboards, mice, combos.
+bool bt_cod_is_hid(uint32_t cod);
+
+proto_st_t pairing_scan_start(pairing_t *p, uint8_t duration_s);
+proto_st_t pairing_scan_stop(pairing_t *p);
+void pairing_inquiry_complete(pairing_t *p);
+// Inquiry result: returns true if it should be reported (HID, not yet seen
+// this scan, or now with a name). Remembers cod/name for pairing.
+bool pairing_scan_result(pairing_t *p, const uint8_t addr[6], uint32_t cod, const char *name);
+
+proto_st_t pairing_pair(pairing_t *p, const uint8_t addr[6], uint32_t now_ms);
+// The HID connection to the target opened (status 0) or failed.
+void pairing_finished(pairing_t *p, const uint8_t addr[6], uint8_t status);
+void pairing_task(pairing_t *p, uint32_t now_ms);
+
+bool pairing_is_target(const pairing_t *p, const uint8_t addr[6]);
+const pairing_seen_t *pairing_seen(const pairing_t *p, const uint8_t addr[6]);
+
+// Incoming HID connection: only bonded devices, or the one being paired.
+bool pairing_accept_incoming(const pairing_t *p, const uint8_t addr[6], bool bonded);
+
+#endif

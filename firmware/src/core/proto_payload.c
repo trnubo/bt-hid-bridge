@@ -39,6 +39,8 @@ size_t proto_status_encode(const proto_status_t *st, uint8_t *out) {
         proto_put_u32(out + 6 + 4 * i, words[i]);
     }
     out[54] = st->devices;
+    out[55] = st->bt_state;
+    out[56] = st->pairing_state;
     return PROTO_STATUS_SIZE;
 }
 

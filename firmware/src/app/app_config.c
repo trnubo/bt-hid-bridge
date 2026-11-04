@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "bt/bt.h"
 #include "core/cmd.h"
 #include "core/hid_reports.h"
 #include "core/inject.h"
@@ -65,6 +66,8 @@ static void get_status(proto_status_t *st) {
     st->wakeups = s_hub->counters.wakeups;
     st->boot_protocol_sets = s_hub->counters.boot_protocol_sets;
     st->devices = (uint8_t)devices_count(&s_hub->devices);
+    st->bt_state = (uint8_t)bt_state();
+    st->pairing_state = bt_pairing_state();
     st->cfg_rx = s_counters->cfg_rx;
     st->cfg_tx = s_counters->cfg_tx;
     st->cfg_errors = s_counters->cfg_errors;
@@ -85,6 +88,10 @@ static void setting_changed(uint8_t id) {
     if (id == SETTING_LOG_LEVEL) {
         log_set_level((log_level_t)s_settings->log_level);
     }
+    if (id == SETTING_CLASSIC_SUPERVISION_MS && bt_state() != BT_STATE_OFF) {
+        bt_apply_settings(s_settings);
+    }
+    app_save_settings();
     LOG_INFO("setting %u changed", id);
 }
 
@@ -109,7 +116,7 @@ static const cmd_env_t k_env = {
 };
 static cmd_env_t s_env;
 
-void app_config_init(hub_t *hub, settings_t *settings, app_counters_t *counters) {
+void app_config_init(hub_t *hub, settings_t *settings, app_counters_t *counters, bool bt) {
     s_hub = hub;
 #if BRIDGE_ENABLE_INJECT
     inject_init(&s_inject);
@@ -119,6 +126,7 @@ void app_config_init(hub_t *hub, settings_t *settings, app_counters_t *counters)
     fq_init(&s_fq);
     s_env = k_env;
     s_env.settings = settings;
+    s_env.bt = bt ? &bt_commands : NULL;
 }
 
 void app_config_rx(const uint8_t *buf, size_t len) {
@@ -176,6 +184,10 @@ void app_config_on_usb_reset(void) {
     fq_clear(&s_fq);
     log_stream_set_enabled(false);
     s_inbox_full = false;
+}
+
+void app_config_emit(uint8_t event, const uint8_t *payload, size_t len) {
+    (void)fq_push_event(&s_fq, event, payload, len);
 }
 
 void app_config_log(log_level_t level, const char *line, size_t len) {

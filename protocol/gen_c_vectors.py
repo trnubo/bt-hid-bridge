@@ -51,14 +51,26 @@ def main():
         "typedef struct { const char *name; uint8_t fw[3]; uint16_t build_flags; const char *git;"
         " const char *board; uint8_t payload[59]; size_t len; } tv_info_t;",
         "typedef struct { const char *name; uint8_t flags, protocol_if0, protocol_if1, leds, reset_reason;"
-        " uint32_t words[12]; uint8_t devices; uint8_t payload[59]; size_t len; } tv_status_t;",
+        " uint32_t words[12]; uint8_t devices, bt_state, pairing_state; uint8_t payload[59]; size_t len; }"
+        " tv_status_t;",
         "typedef struct { const char *name; uint8_t force_6kro; uint16_t classic_supervision_ms,"
-        " ble_supervision_ms; uint8_t log_level; uint8_t payload[59]; size_t len; } tv_settings_t;",
+        " ble_supervision_ms; uint8_t log_level, classic_led_mode; uint8_t payload[59]; size_t len; }"
+        " tv_settings_t;",
         "typedef struct { const char *name; uint8_t request[59]; size_t request_len; uint8_t status;"
         " uint8_t echo[59]; size_t echo_len; } tv_set_setting_t;",
         "typedef struct { const char *name; uint8_t level; bool more; const char *text;"
         " uint8_t payload[59]; size_t len; } tv_log_t;",
         "typedef struct { const char *name; uint8_t request[59]; size_t request_len; uint8_t status; } tv_inject_t;",
+        "typedef struct { const char *name; uint8_t addr[6]; uint32_t cod; int8_t rssi; const char *text;"
+        " uint8_t payload[59]; size_t len; } tv_scan_result_t;",
+        "typedef struct { const char *name; uint8_t addr[6]; uint32_t passkey; uint8_t payload[59]; size_t len; }"
+        " tv_passkey_t;",
+        "typedef struct { const char *name; uint8_t addr[6]; const char *pin; uint8_t payload[59]; size_t len; }"
+        " tv_pin_t;",
+        "typedef struct { const char *name; uint8_t addr[6]; uint8_t state, status, slot; uint8_t payload[59];"
+        " size_t len; } tv_device_state_t;",
+        "typedef struct { const char *name; uint8_t total, index; uint8_t addr[6]; uint32_t cod; bool connected;"
+        " uint8_t slot; const char *text; uint8_t payload[59]; size_t len; } tv_device_entry_t;",
         "",
     ]
 
@@ -79,11 +91,13 @@ def main():
     emit_array(out, "tv_status_t", "tv_statuses", [
         f"{c_str(s['name'])}, {s['flags']}, {s['protocol_if0']}, {s['protocol_if1']}, "
         f"{s['leds']}, {s['reset_reason']}, "
-        f"{{{', '.join(f'{s[w]}u' for w in words)}}}, {s['devices']}, {bytes_field(s['payload'])}"
+        f"{{{', '.join(f'{s[w]}u' for w in words)}}}, {s['devices']}, {s['bt_state']}, "
+        f"{s['pairing_state']}, {bytes_field(s['payload'])}"
         for s in v["status"]])
     emit_array(out, "tv_settings_t", "tv_settings", [
         f"{c_str(s['name'])}, {s['values']['force_6kro']}, {s['values']['classic_supervision_ms']}, "
-        f"{s['values']['ble_supervision_ms']}, {s['values']['log_level']}, {bytes_field(s['payload'])}"
+        f"{s['values']['ble_supervision_ms']}, {s['values']['log_level']}, "
+        f"{s['values']['classic_led_mode']}, {bytes_field(s['payload'])}"
         for s in v["settings"]])
     emit_array(out, "tv_set_setting_t", "tv_set_settings", [
         f"{c_str(s['name'])}, {bytes_field(s['request'])}, {s['status']}, {bytes_field(s['echo'])}"
@@ -96,6 +110,26 @@ def main():
     emit_array(out, "tv_inject_t", "tv_injects", [
         f"{c_str(i['name'])}, {bytes_field(i['request'])}, {i['status']}"
         for i in v["inject"]])
+
+    def addr(h):
+        return c_bytes(h)[0]
+
+    emit_array(out, "tv_scan_result_t", "tv_scan_results", [
+        f"{c_str(e['name'])}, {addr(e['addr'])}, {e['cod']}u, {e['rssi']}, {c_str(e['text'])}, "
+        f"{bytes_field(e['payload'])}" for e in v["scan_result"]])
+    emit_array(out, "tv_passkey_t", "tv_passkeys", [
+        f"{c_str(e['name'])}, {addr(e['addr'])}, {e['passkey']}u, {bytes_field(e['payload'])}"
+        for e in v["passkey"]])
+    emit_array(out, "tv_pin_t", "tv_pins", [
+        f"{c_str(e['name'])}, {addr(e['addr'])}, {c_str(e['pin'])}, {bytes_field(e['payload'])}"
+        for e in v["pin"]])
+    emit_array(out, "tv_device_state_t", "tv_device_states", [
+        f"{c_str(e['name'])}, {addr(e['addr'])}, {e['state']}, {e['status']}, {e['slot']}, "
+        f"{bytes_field(e['payload'])}" for e in v["device_state"]])
+    emit_array(out, "tv_device_entry_t", "tv_device_entries", [
+        f"{c_str(e['name'])}, {e['total']}, {e['index']}, {addr(e['addr'])}, {e['cod']}u, "
+        f"{'true' if e['connected'] else 'false'}, {e['slot']}, {c_str(e['text'])}, "
+        f"{bytes_field(e['payload'])}" for e in v["device_entry"]])
 
     out.append("#endif")
     with open(dst, "w") as f:

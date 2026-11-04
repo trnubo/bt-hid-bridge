@@ -31,7 +31,7 @@ endif()
 option(BRIDGE_ENABLE_INJECT "Compile the INJECT config command" ${_inject_default})
 set(BRIDGE_USB_PID "0xFF01" CACHE STRING "USB PID (placeholder until allocated by Raspberry Pi)")
 set(BRIDGE_VERSION_MAJOR 0)
-set(BRIDGE_VERSION_MINOR 2)
+set(BRIDGE_VERSION_MINOR 3)
 set(BRIDGE_VERSION_PATCH 0)
 set(BRIDGE_VERSION "${BRIDGE_VERSION_MAJOR}.${BRIDGE_VERSION_MINOR}.${BRIDGE_VERSION_PATCH}")
 
@@ -53,6 +53,8 @@ set(BRIDGE_SOURCES
     src/app/main.c
     src/app/app.c
     src/app/app_config.c
+    src/bt/bt_gap.c
+    src/bt/bt_classic_hid.c
     src/usb/hid_report_desc.c
     src/usb/usb_descriptors.c
     src/usb/usb_hid.c
@@ -60,6 +62,7 @@ set(BRIDGE_SOURCES
     src/platform/reboot.c
     src/platform/status_led.c
     src/platform/reset_reason.c
+    src/platform/storage.c
 )
 
 add_executable(bridge ${BRIDGE_SOURCES})
@@ -72,6 +75,7 @@ set_source_files_properties(${BRIDGE_SOURCES} PROPERTIES COMPILE_OPTIONS
 target_include_directories(bridge PRIVATE
     src
     src/usb   # tusb_config.h
+    src/bt    # btstack_config.h
 )
 
 target_compile_definitions(bridge PRIVATE
@@ -95,6 +99,9 @@ target_link_libraries(bridge PRIVATE
     hardware_watchdog
     tinyusb_device
     pico_usb_reset_interface_headers
+    pico_btstack_classic
+    pico_btstack_ble
+    pico_btstack_cyw43
 )
 
 # Logs over UART (GP0/GP1). USB is ours: no CDC stdio.

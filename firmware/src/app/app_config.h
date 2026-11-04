@@ -3,6 +3,7 @@
 #ifndef APP_APP_CONFIG_H
 #define APP_APP_CONFIG_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -16,7 +17,9 @@ typedef struct {
     uint32_t cfg_errors;
 } app_counters_t;
 
-void app_config_init(hub_t *hub, settings_t *settings, app_counters_t *counters);
+void app_config_init(hub_t *hub, settings_t *settings, app_counters_t *counters, bool bt);
+// Queues a config-interface event (bt_event_fn).
+void app_config_emit(uint8_t event, const uint8_t *payload, size_t len);
 void app_config_task(void);
 void app_config_on_usb_reset(void);
 void app_config_log(log_level_t level, const char *line, size_t len);

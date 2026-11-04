@@ -35,6 +35,29 @@ static proto_st_t do_set_setting(const cmd_env_t *env, const proto_frame_t *req,
     return PROTO_ST_OK;
 }
 
+static proto_st_t do_bt(const cmd_bt_t *bt, const proto_frame_t *req, proto_frame_t *resp) {
+    if (bt == NULL) return PROTO_ST_UNSUPPORTED;
+    switch (req->cmd) {
+    case PROTO_CMD_SCAN_START:
+        return req->len == 1u ? bt->scan_start(req->payload[0]) : PROTO_ST_BAD_LENGTH;
+    case PROTO_CMD_SCAN_STOP:
+        return req->len == 0u ? bt->scan_stop() : PROTO_ST_BAD_LENGTH;
+    case PROTO_CMD_PAIR:
+        return req->len == 6u ? bt->pair(req->payload) : PROTO_ST_BAD_LENGTH;
+    case PROTO_CMD_FORGET:
+        return req->len == 6u ? bt->forget(req->payload) : PROTO_ST_BAD_LENGTH;
+    case PROTO_CMD_LIST_DEVICES: {
+        if (req->len != 1u) return PROTO_ST_BAD_LENGTH;
+        size_t n = 0;
+        proto_st_t st = bt->list_device(req->payload[0], resp->payload, &n);
+        resp->len = (uint8_t)n;
+        return st;
+    }
+    default:
+        return PROTO_ST_UNKNOWN_CMD;
+    }
+}
+
 static proto_st_t dispatch(const cmd_env_t *env, const proto_frame_t *req,
                            proto_frame_t *resp) {
     switch (req->cmd) {
@@ -63,6 +86,12 @@ static proto_st_t dispatch(const cmd_env_t *env, const proto_frame_t *req,
         resp->len = (uint8_t)n;
         return st;
     }
+    case PROTO_CMD_SCAN_START:
+    case PROTO_CMD_SCAN_STOP:
+    case PROTO_CMD_PAIR:
+    case PROTO_CMD_FORGET:
+    case PROTO_CMD_LIST_DEVICES:
+        return do_bt(env->bt, req, resp);
     default:
         return PROTO_ST_UNKNOWN_CMD;
     }
