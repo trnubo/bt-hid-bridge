@@ -26,9 +26,9 @@ static button_action_t hold(uint32_t at, uint32_t ms) {
     return a;
 }
 
-static void test_short_press_does_nothing(void) {
-    TEST_ASSERT_EQUAL(BUTTON_ACTION_NONE, hold(100, 300));
-    TEST_ASSERT_EQUAL(BUTTON_ACTION_NONE, hold(1000, BUTTON_PAIR_MS - 100u));
+static void test_short_press_is_a_press(void) {
+    TEST_ASSERT_EQUAL(BUTTON_ACTION_PRESS, hold(100, 300)); // confirms presence, if asked
+    TEST_ASSERT_EQUAL(BUTTON_ACTION_PRESS, hold(1000, BUTTON_PAIR_MS - 100u));
 }
 
 static void test_thresholds(void) {
@@ -71,14 +71,20 @@ static void test_state_changes_reported_once(void) {
 }
 
 static void test_led_modes(void) {
-    TEST_ASSERT_EQUAL(LED_HEARTBEAT, led_mode(BUTTON_UP, false, 0, 5000));
-    TEST_ASSERT_EQUAL(LED_PAIRING, led_mode(BUTTON_UP, true, 0, 5000));
-    TEST_ASSERT_EQUAL(LED_CONFIRM, led_mode(BUTTON_UP, true, 6000, 5000));
-    TEST_ASSERT_EQUAL(LED_PAIRING, led_mode(BUTTON_UP, true, 6000, 6000)); // expired
-    TEST_ASSERT_EQUAL(LED_HELD, led_mode(BUTTON_HELD, true, 6000, 5000));
-    TEST_ASSERT_EQUAL(LED_ARMED_PAIR, led_mode(BUTTON_ARMED_PAIR, false, 0, 5000));
-    TEST_ASSERT_EQUAL(LED_ARMED_FORGET, led_mode(BUTTON_ARMED_FORGET, false, 0, 5000));
-    TEST_ASSERT_EQUAL(LED_OFF, led_mode(BUTTON_CANCELLED, false, 0, 5000));
+    TEST_ASSERT_EQUAL(LED_HEARTBEAT, led_mode(BUTTON_UP, false, false, 0, 5000));
+    TEST_ASSERT_EQUAL(LED_PAIRING, led_mode(BUTTON_UP, false, true, 0, 5000));
+    TEST_ASSERT_EQUAL(LED_CONFIRM, led_mode(BUTTON_UP, false, true, 6000, 5000));
+    TEST_ASSERT_EQUAL(LED_PAIRING, led_mode(BUTTON_UP, false, true, 6000, 6000)); // expired
+    TEST_ASSERT_EQUAL(LED_HELD, led_mode(BUTTON_HELD, false, true, 6000, 5000));
+    TEST_ASSERT_EQUAL(LED_ARMED_PAIR, led_mode(BUTTON_ARMED_PAIR, false, false, 0, 5000));
+    TEST_ASSERT_EQUAL(LED_ARMED_FORGET, led_mode(BUTTON_ARMED_FORGET, false, false, 0, 5000));
+    TEST_ASSERT_EQUAL(LED_OFF, led_mode(BUTTON_CANCELLED, false, false, 0, 5000));
+    TEST_ASSERT_EQUAL(LED_PRESENCE, led_mode(BUTTON_UP, true, true, 6000, 5000));
+    TEST_ASSERT_EQUAL(LED_HELD, led_mode(BUTTON_HELD, true, false, 0, 5000)); // the press itself
+    TEST_ASSERT_TRUE(led_pattern_on(LED_PRESENCE, 5050));
+    TEST_ASSERT_FALSE(led_pattern_on(LED_PRESENCE, 5150));
+    TEST_ASSERT_TRUE(led_pattern_on(LED_PRESENCE, 5250));
+    TEST_ASSERT_FALSE(led_pattern_on(LED_PRESENCE, 5500));
 }
 
 static unsigned on_ms(led_mode_t m, uint32_t from, uint32_t ms) {
@@ -98,7 +104,7 @@ static void test_led_patterns(void) {
 
 int main(void) {
     UNITY_BEGIN();
-    RUN_TEST(test_short_press_does_nothing);
+    RUN_TEST(test_short_press_is_a_press);
     RUN_TEST(test_thresholds);
     RUN_TEST(test_bounce_ignored);
     RUN_TEST(test_state_changes_reported_once);

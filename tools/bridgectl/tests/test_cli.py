@@ -35,6 +35,7 @@ class FakeDevice:
         self.dropped = 0
         self.stats_resets = 0
         self.slot_reports = [(2, 100), (3, 50), (0, 0), (0, 0)]
+        self.presence = None  # None: answered at once; "press" or "deny" (M10)
 
     def _event(self, payload, skip=0):
         self.event_seq = (self.event_seq + skip) & 0xFF
@@ -122,6 +123,14 @@ class FakeDevice:
         req = Frame.decode(data)
         if self.silent:
             return
+        if self.presence and req.cmd in proto.PRESENCE_CMDS:
+            self.out.append(Frame(proto.TYPE_EVENT, proto.EVT_PRESENCE_REQUIRED, self.event_seq, 0,
+                                  bytes([req.cmd, 10])).encode())
+            self.event_seq = (self.event_seq + 1) & 0xFF
+            if self.presence == "deny":
+                self.out.append(Frame(proto.TYPE_RESPONSE, req.cmd, req.seq, proto.ST_DENIED,
+                                      b"").encode())
+                return
         status, payload = self._handle(req)
         self.out.append(Frame(proto.TYPE_RESPONSE, req.cmd, req.seq, status, payload).encode())
         self.out.extend(self.pending_events)
@@ -408,3 +417,42 @@ def test_unknown_command_raises():
     with pytest.raises(DeviceError) as e:
         Client(FakeDevice()).request(0x7F)
     assert e.value.status == 1
+
+
+def test_pair_waits_for_the_button(capsys):
+    dev = FakeDevice()
+    dev.presence = "press"
+    dev.pair_script = lambda a: [(proto.EVT_DEVICE_STATE, a + bytes([3, 0, 0]))]
+    assert run(dev, "pair", "dc:2c:26:a1:b2:c3") == 0
+    out = capsys.readouterr().out
+    assert "Press the BOOTSEL button on the bridge to confirm (within 10 s)" in out
+    assert "Connected (slot 0)" in out
+
+
+def test_forget_not_confirmed(capsys):
+    dev = FakeDevice()
+    dev.presence = "deny"
+    assert run(dev, "forget", "--all") == 1
+    cap = capsys.readouterr()
+    assert "Press the BOOTSEL button" in cap.out
+    assert "not confirmed" in cap.err
+    assert dev.forgotten == []
+
+
+def test_pair_allow_legacy_sends_flag(capsys):
+    dev = FakeDevice()
+    dev.pair_script = lambda a: [(proto.EVT_DEVICE_STATE, a + bytes([3, 0, 0]))]
+    assert run(dev, "pair", "dc:2c:26:a1:b2:c3", "--allow-legacy") == 0
+    assert dev.pair_requests == [A + bytes([proto.ATYPE_AS_SCANNED, proto.PAIR_ALLOW_LEGACY])]
+    assert "Legacy PIN pairing allowed" in capsys.readouterr().out
+
+
+def test_presence_commands_wait_longer():
+    dev = FakeDevice()
+    dev.presence = "press"
+    c = Client(dev, timeout=0.05)
+    seen = []
+    c.on_presence = lambda cmd, t: seen.append((cmd, t))
+    c.reboot(bootsel=True)
+    assert seen == [(proto.CMD_REBOOT_BOOTSEL, 10)]
+    assert dev.rebooted == "bootsel"

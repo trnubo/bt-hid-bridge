@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 
-PROTOCOL_VERSION = 8
+PROTOCOL_VERSION = 9
 FRAME_SIZE = 64
 HEADER_SIZE = 5
 PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE
@@ -44,6 +44,7 @@ EVT_PAIRING_PASSKEY = 0x03
 EVT_PAIRING_PIN = 0x04
 EVT_DEVICE_STATE = 0x05
 EVT_BATTERY = 0x06
+EVT_PRESENCE_REQUIRED = 0x07
 
 DEVICE_STATES = {1: "pairing", 2: "paired", 3: "connected", 4: "disconnected",
                  5: "failed", 6: "forgotten", 7: "scan complete"}
@@ -59,7 +60,9 @@ STATUS_NAMES = {
     3: "bad value",
     4: "unsupported",
     5: "busy",
+    6: "not confirmed (the button on the bridge wasn't pressed)",
 }
+ST_DENIED = 6
 
 LOG_LEVELS = ["debug", "info", "warn", "error", "none"]
 LOG_FLAG_MORE = 0x01
@@ -428,9 +431,26 @@ def decode_stats(p: bytes) -> Stats:
     return Stats(window, loops, loop_max, ignored, p[16], p[17], slots)
 
 
-def encode_pair(addr: bytes, atype: int | None = None) -> bytes:
+PAIR_ALLOW_LEGACY = 0x01
+ATYPE_AS_SCANNED = 0xFF
+# PAIR, FORGET and REBOOT_BOOTSEL wait for a press of the bridge's button.
+PRESENCE_CMDS = (CMD_PAIR, CMD_FORGET, CMD_REBOOT_BOOTSEL)
+PRESENCE_WAIT_S = 13.0  # firmware timeout (10 s) plus a margin
+
+
+def encode_pair(addr: bytes, atype: int | None = None, allow_legacy: bool = False) -> bytes:
     """PAIR payload. Without atype the firmware uses the type seen in the last scan."""
+    if allow_legacy:
+        return bytes(addr) + bytes([ATYPE_AS_SCANNED if atype is None else atype,
+                                    PAIR_ALLOW_LEGACY])
     return bytes(addr) if atype is None else bytes(addr) + bytes([atype])
+
+
+def decode_presence(p: bytes) -> tuple:
+    """PRESENCE_REQUIRED -> (cmd, timeout_s)."""
+    if len(p) < 2:
+        raise DecodeError("len", "PRESENCE_REQUIRED too short")
+    return p[0], p[1]
 
 
 def inject_connect() -> bytes:

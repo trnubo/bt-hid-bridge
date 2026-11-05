@@ -35,10 +35,11 @@ static proto_st_t cmd_scan_stop(void) {
     return pairing_scan_stop(&bt_ctx.pairing);
 }
 
-static proto_st_t cmd_pair(const uint8_t addr[6], uint8_t atype) {
+static proto_st_t cmd_pair(const uint8_t addr[6], uint8_t atype, uint8_t flags) {
     if (bt_ctx.state != BT_STATE_WORKING) return PROTO_ST_BUSY;
     if (bt_conn_by_addr(&bt_ctx.conns, addr) != NULL) return PROTO_ST_BAD_VALUE;
-    proto_st_t st = pairing_pair(&bt_ctx.pairing, addr, atype, bt_now_ms());
+    proto_st_t st = pairing_pair(&bt_ctx.pairing, addr, atype,
+                                 (flags & PROTO_PAIR_ALLOW_LEGACY) != 0u, bt_now_ms());
     if (st != PROTO_ST_OK) return st;
     // PAIR always pairs afresh: a keyboard that was reset has lost its half
     // of the old keys, and re-encrypting with ours would fail. Also when no
@@ -54,7 +55,8 @@ static proto_st_t cmd_pair(const uint8_t addr[6], uint8_t atype) {
     } else {
         gap_drop_link_key_for_bd_addr(a);
     }
-    LOG_INFO("pairing with %s", bd_addr_to_str(addr));
+    LOG_INFO("pairing with %s%s", bd_addr_to_str(addr),
+             bt_ctx.pairing.allow_legacy ? " (legacy PIN allowed)" : "");
     return PROTO_ST_OK;
 }
 

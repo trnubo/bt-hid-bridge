@@ -3,7 +3,7 @@
 // protocol/PROTOCOL.md. Tested against protocol/test_vectors.json
 // (web/tests/test.html).
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 export const FRAME_SIZE = 64;
 export const HEADER_SIZE = 5;
 export const PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE;
@@ -41,6 +41,7 @@ export const EVT = {
   PAIRING_PIN: 0x04,
   DEVICE_STATE: 0x05,
   BATTERY: 0x06,
+  PRESENCE_REQUIRED: 0x07,
 };
 
 export const STATUS_NAMES = {
@@ -50,7 +51,9 @@ export const STATUS_NAMES = {
   3: "bad value",
   4: "unsupported",
   5: "busy",
+  6: "not confirmed (the button on the bridge wasn't pressed in time)",
 };
+export const ST_DENIED = 6;
 
 export const DEVICE_STATES = {
   1: "pairing",
@@ -322,12 +325,25 @@ export function decodeBattery(p) {
   return { addr: p.slice(0, 6), level: p[6], charging: (p[7] & 1) !== 0 };
 }
 
-export function encodePair(addr, atype = null) {
-  if (atype === null) return addr.slice(0, 6);
-  const out = new Uint8Array(7);
+export const PAIR_ALLOW_LEGACY = 0x01;
+export const ATYPE_AS_SCANNED = 0xff;
+// PAIR, FORGET and REBOOT_BOOTSEL wait for a press of the bridge's button.
+export const PRESENCE_CMDS = [0x22, 0x23, 0x05];
+export const PRESENCE_WAIT_MS = 13000; // firmware timeout (10 s) plus a margin
+
+export function encodePair(addr, atype = null, allowLegacy = false) {
+  if (atype === null && !allowLegacy) return addr.slice(0, 6);
+  const out = new Uint8Array(allowLegacy ? 8 : 7);
   out.set(addr.subarray(0, 6));
-  out[6] = atype;
+  out[6] = atype === null ? ATYPE_AS_SCANNED : atype;
+  if (allowLegacy) out[7] = PAIR_ALLOW_LEGACY;
   return out;
+}
+
+// PRESENCE_REQUIRED -> {cmd, timeoutS}.
+export function decodePresence(p) {
+  if (p.length < 2) throw new DecodeError("len", "PRESENCE_REQUIRED too short");
+  return { cmd: p[0], timeoutS: p[1] };
 }
 
 // --- logs ----------------------------------------------------------------------

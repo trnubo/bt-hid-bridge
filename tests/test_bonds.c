@@ -102,6 +102,19 @@ static void test_embedded_nul_in_stored_name_is_cut(void) {
     TEST_ASSERT_EQUAL_MEMORY(&b, &back, sizeof b);
 }
 
+// SECURITY.md SEC-29: a name can't carry terminal control sequences.
+static void test_name_control_characters_removed(void) {
+    bonds_upsert(&b, A, BT_ATYPE_CLASSIC, 0x540, "Evil\x1b[2J\x07Kbd\x7f\t\xc2\x9b" "31m");
+    TEST_ASSERT_EQUAL_STRING("Evil[2JKbd31m", bonds_find(&b, A)->name);
+    // Other UTF-8 is kept, including U+00A0..U+00FF (C2 A0.., C3 ..).
+    bonds_upsert(&b, A, BT_ATYPE_CLASSIC, 0, "variley\xe2\x80\x99s \xc2\xa0Magic\xc3\xa9");
+    TEST_ASSERT_EQUAL_STRING("variley\xe2\x80\x99s \xc2\xa0Magic\xc3\xa9", bonds_find(&b, A)->name);
+    char out[8];
+    TEST_ASSERT_EQUAL_size_t(7, bt_name_clean(out, sizeof out, "\x1b" "abcdefghij", 11));
+    TEST_ASSERT_EQUAL_STRING("abcdefg", out);
+    TEST_ASSERT_EQUAL_size_t(1, bt_name_clean(out, sizeof out, "\xc2", 1)); // a lone lead byte: not a control
+}
+
 static void test_deserialize_rejects_bad_blobs(void) {
     bonds_upsert(&b, A, BT_ATYPE_CLASSIC, 0x2540, "K2");
     uint8_t blob[BONDS_BLOB_MAX];
@@ -173,6 +186,7 @@ int main(void) {
     RUN_TEST(test_serialize_roundtrip);
     RUN_TEST(test_serialize_full_table_fits);
     RUN_TEST(test_embedded_nul_in_stored_name_is_cut);
+    RUN_TEST(test_name_control_characters_removed);
     RUN_TEST(test_deserialize_rejects_bad_blobs);
     RUN_TEST(test_v1_blob_migrates_as_classic);
     RUN_TEST(test_le_entry_roundtrip_and_victim);

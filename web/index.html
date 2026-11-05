@@ -41,6 +41,7 @@
     <p id="proto-warn" class="banner warn" hidden></p>
     <p id="error" class="banner error" hidden></p>
     <p id="low-battery" class="banner warn" hidden></p>
+    <p id="presence" class="banner presence" role="status" aria-live="polite" hidden></p>
 
     <div class="grid">
       <section class="card span2" id="pair-card">
@@ -61,7 +62,11 @@
         </div>
         <p class="muted">Put the keyboard or mouse in pairing mode first (usually a
           long press on its Bluetooth or power button). Only keyboards, mice and other
-          HID devices are listed.</p>
+          HID devices are listed. Pairing, forgetting and the bootloader restart ask
+          you to press the BOOTSEL button on the bridge, so no other program can do them.</p>
+        <label class="inline check"><input type="checkbox" id="allow-legacy"> Allow legacy PIN
+          pairing (only for keyboards older than Bluetooth 2.1; weaker: anyone recording the
+          radio while pairing can break the key)</label>
         <div id="pair-progress" class="pair-progress" hidden>
           <div id="pair-title" class="pair-title"></div>
           <div id="pair-code" class="pair-code" hidden></div>

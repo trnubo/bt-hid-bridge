@@ -28,6 +28,9 @@ void bt_task(uint32_t now_ms);
 void bt_apply_settings(const settings_t *settings);
 
 bt_state_t bt_state(void);
+// Logs the controller's address (also logged at start-up, usually before a
+// host is reading the log).
+void bt_log_identity(void);
 uint8_t bt_pairing_state(void);
 
 // BOOTSEL button controls (M7): pair the first HID device found in pairing

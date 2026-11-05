@@ -96,11 +96,18 @@ static void on_hids_connected(const uint8_t *packet) {
 #define RAW_REPORTS_LOGGED 8u // per connection, for diagnosing report layouts
 
 static void log_raw(bt_conn_t *c, uint8_t id, const uint8_t *rep, uint16_t len) {
+#if BRIDGE_DEBUG_LOG_REPORTS // keystrokes: never in Release (SECURITY.md SEC-33)
     if (c->raw_logged >= RAW_REPORTS_LOGGED) return;
     c->raw_logged++;
     char hex[3 * 16 + 1] = {0};
     for (uint16_t i = 0; i < len && i < 16u; i++) snprintf(hex + 3 * i, 4, "%02x ", rep[i]);
     LOG_INFO("le: slot %u report id %u (%u): %s", c->slot, id, len, hex);
+#else
+    (void)c;
+    (void)id;
+    (void)rep;
+    (void)len;
+#endif
 }
 
 static void on_hids_report(const uint8_t *packet) {

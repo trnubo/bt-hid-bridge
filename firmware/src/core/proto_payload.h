@@ -57,6 +57,8 @@ typedef struct {
 // GET_STATS (benchmark counters). Request: [] or [flags]; flag bit 0 starts a
 // new measurement window after reading.
 #define PROTO_STATS_FLAG_RESET (1u << 0)
+// PAIR [addr][atype][flags]: bit 0 allows legacy PIN pairing for this device.
+#define PROTO_PAIR_ALLOW_LEGACY (1u << 0)
 #define PROTO_STATS_SLOTS_MAX 8u
 #define PROTO_STATS_HEADER 19u
 #define PROTO_STATS_SLOT_SIZE 5u

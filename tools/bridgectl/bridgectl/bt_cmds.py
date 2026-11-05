@@ -55,7 +55,11 @@ def _pair_event(frame, addr: bytes):
 def cmd_pair(c, args) -> int:
     addr = proto.parse_addr(args.address)
     atype = proto.ATYPE_BY_NAME[args.type] if args.type else None
-    c.pair(addr, atype)
+    if args.allow_legacy:
+        print("Legacy PIN pairing allowed: weaker than modern pairing (anyone recording the\n"
+              "radio during pairing can break the key). Only for keyboards older than\n"
+              "Bluetooth 2.1.")
+    c.pair(addr, atype, args.allow_legacy)
     print(f"Pairing with {proto.format_addr(addr)} (keyboard must be in pairing mode)...")
     paired = False
     for frame in event_stream(c, timeout=PAIR_TIMEOUT_S):
@@ -146,6 +150,8 @@ def add_parsers(sub) -> None:
     pp.add_argument("address", help="AA:BB:CC:DD:EE:FF from `scan`")
     pp.add_argument("--type", choices=list(proto.ATYPE_BY_NAME),
                     help="address type (default: as seen by the last scan, else classic)")
+    pp.add_argument("--allow-legacy", action="store_true",
+                    help="allow legacy PIN pairing (pre-2.1 keyboards; weak)")
     pp.set_defaults(fn=cmd_pair)
     pf = sub.add_parser("forget", help="remove a paired device")
     pf.add_argument("address", nargs="?")

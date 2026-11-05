@@ -79,6 +79,8 @@ def main():
         " size_t len; } tv_device_entry_t;",
         "typedef struct { const char *name; uint8_t addr[6]; uint8_t level; bool charging;"
         " uint8_t payload[59]; size_t len; } tv_battery_t;",
+        "typedef struct { const char *name; uint8_t cmd; uint8_t timeout_s;"
+        " uint8_t payload[59]; size_t len; } tv_presence_t;",
         "",
     ]
 
@@ -155,6 +157,9 @@ def main():
     emit_array(out, "tv_battery_t", "tv_batteries", [
         f"{c_str(e['name'])}, {addr(e['addr'])}, {e['level']}, {'true' if e['charging'] else 'false'}, "
         f"{bytes_field(e['payload'])}" for e in v["battery"]])
+    emit_array(out, "tv_presence_t", "tv_presences", [
+        f"{c_str(e['name'])}, {e['cmd']}, {e['timeout_s']}, {bytes_field(e['payload'])}"
+        for e in v["presence"]])
 
     out.append("#endif")
     with open(dst, "w") as f:

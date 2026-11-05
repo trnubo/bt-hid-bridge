@@ -51,7 +51,17 @@ async function act(fn) {
   } catch (e) {
     showError(e);
     return undefined;
+  } finally {
+    show("presence", false); // answered (or refused): no longer waiting for the button
   }
+}
+
+const PRESENCE_ACTIONS = { [P.CMD.PAIR]: "pairing", [P.CMD.FORGET]: "forgetting",
+  [P.CMD.REBOOT_BOOTSEL]: "the bootloader restart" };
+
+function onPresence(r) {
+  $("presence").textContent = `Press the BOOTSEL button on the bridge to confirm ${PRESENCE_ACTIONS[r.cmd] || "this"} (within ${r.timeoutS} s). The bridge's LED double-flashes while it waits.`;
+  show("presence", true);
 }
 
 function fillKv(dl, rows) {
@@ -274,7 +284,7 @@ async function pair(addr, atype, label) {
     pairTarget = P.bytesToHex(addr);
     setProgress("", `Pairing with ${label}…`, null,
       "Keep it in pairing mode. If it asks for a code, it appears here.");
-    await client.pair(addr, atype);
+    await client.pair(addr, atype, $("allow-legacy").checked);
   });
 }
 
@@ -285,7 +295,7 @@ async function manualPair(e) {
     const t = $("manual-type").value;
     pairTarget = P.bytesToHex(addr);
     setProgress("", `Pairing with ${P.formatAddr(addr)}…`, null, "Keep it in pairing mode.");
-    await client.pair(addr, t === "" ? null : Number(t));
+    await client.pair(addr, t === "" ? null : Number(t), $("allow-legacy").checked);
   });
 }
 
@@ -302,6 +312,7 @@ function onEvent(f) {
       case P.EVT.PAIRING_PIN: onPin(P.decodePin(f.payload)); break;
       case P.EVT.DEVICE_STATE: onDeviceState(P.decodeDeviceState(f.payload)); break;
       case P.EVT.BATTERY: refreshDevices().catch(() => {}); break;
+      case P.EVT.PRESENCE_REQUIRED: onPresence(P.decodePresence(f.payload)); break;
       default: break;
     }
   } catch (e) {

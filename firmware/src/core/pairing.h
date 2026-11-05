@@ -20,6 +20,7 @@
 #define PAIRING_ATYPE_AUTO 0xFFu
 // Button pairing: how long to look for a device in pairing mode.
 #define PAIRING_AUTO_SCAN_S 30u
+#define PAIRING_PIN_DIGITS 6u
 
 typedef enum {
     PAIRING_IDLE = 0,
@@ -64,6 +65,7 @@ typedef struct {
     bool auto_pair;            // button pairing: scan, then pair the first device found
     uint8_t target[6];
     uint8_t target_atype;
+    bool allow_legacy;         // this window may use a legacy PIN (user opted in)
     uint32_t deadline_ms;      // pairing gives up
     uint32_t scan_deadline_ms; // scan ends
     pairing_seen_t seen[PAIRING_SEEN_MAX];
@@ -93,8 +95,10 @@ bool pairing_scan_result(pairing_t *p, const uint8_t addr[6], uint32_t cod, cons
 bool pairing_scan_result_le(pairing_t *p, const uint8_t addr[6], uint8_t atype,
                             const bt_adv_t *adv);
 
-// atype: bt_atype_t, or PAIRING_ATYPE_AUTO.
-proto_st_t pairing_pair(pairing_t *p, const uint8_t addr[6], uint8_t atype, uint32_t now_ms);
+// atype: bt_atype_t, or PAIRING_ATYPE_AUTO. allow_legacy: the user accepted
+// legacy PIN pairing for this device (SECURITY.md §5.4).
+proto_st_t pairing_pair(pairing_t *p, const uint8_t addr[6], uint8_t atype, bool allow_legacy,
+                        uint32_t now_ms);
 // The HID connection to the target opened (status 0) or failed.
 void pairing_finished(pairing_t *p, const uint8_t addr[6], uint8_t status);
 // Ends the scan at its deadline, starts an auto-mode pairing, and gives up
@@ -106,5 +110,16 @@ const pairing_seen_t *pairing_seen(const pairing_t *p, const uint8_t addr[6]);
 
 // Incoming HID connection: only bonded devices, or the one being paired.
 bool pairing_accept_incoming(const pairing_t *p, const uint8_t addr[6], bool bonded);
+
+// New keys only for the target of an open pairing window (SECURITY.md
+// SEC-11): a device spoofing a bonded address must not pair afresh and take
+// over the bond. Bonded devices reconnect with their stored key.
+bool pairing_may_pair(const pairing_t *p, const uint8_t addr[6]);
+
+// Legacy PIN pairing only when may_pair and the user opted in for it.
+bool pairing_may_use_legacy_pin(const pairing_t *p, const uint8_t addr[6]);
+
+// A PAIRING_PIN_DIGITS-digit PIN from a random number (never a fixed one).
+void pairing_pin_from_random(uint32_t random, char out[PAIRING_PIN_DIGITS + 1u]);
 
 #endif

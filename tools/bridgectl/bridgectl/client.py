@@ -26,12 +26,15 @@ class Client:
         self.timeout = timeout
         self._seq = 0
         self.events: deque = deque()  # events seen while waiting for responses
+        # Called with (cmd, timeout_s) when a command waits for the button.
+        self.on_presence = None
 
     def request(self, cmd: int, payload: bytes = b"") -> Frame:
         self._seq = (self._seq + 1) & 0xFF
         seq = self._seq
         self.t.write(Frame(proto.TYPE_REQUEST, cmd, seq, 0, payload).encode())
-        deadline = time.monotonic() + self.timeout
+        wait = proto.PRESENCE_WAIT_S if cmd in proto.PRESENCE_CMDS else self.timeout
+        deadline = time.monotonic() + wait
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -40,7 +43,10 @@ class Client:
             if data is None:
                 continue
             frame = Frame.decode(data)
-            if frame.type == proto.TYPE_EVENT:
+            if frame.type == proto.TYPE_EVENT and frame.cmd == proto.EVT_PRESENCE_REQUIRED:
+                if self.on_presence is not None:
+                    self.on_presence(*proto.decode_presence(frame.payload))
+            elif frame.type == proto.TYPE_EVENT:
                 self.events.append(frame)
             elif frame.type == proto.TYPE_RESPONSE and frame.seq == seq and frame.cmd == cmd:
                 if frame.status != 0:
@@ -87,8 +93,8 @@ class Client:
     def scan_stop(self) -> None:
         self.request(proto.CMD_SCAN_STOP)
 
-    def pair(self, addr: bytes, atype: int | None = None) -> None:
-        self.request(proto.CMD_PAIR, proto.encode_pair(addr, atype))
+    def pair(self, addr: bytes, atype: int | None = None, allow_legacy: bool = False) -> None:
+        self.request(proto.CMD_PAIR, proto.encode_pair(addr, atype, allow_legacy))
 
     def forget(self, addr: bytes) -> None:
         self.request(proto.CMD_FORGET, addr)

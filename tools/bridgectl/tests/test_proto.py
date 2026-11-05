@@ -148,8 +148,10 @@ def test_device_entry_past_end():
 def test_bt_request_payloads(v):
     req = bytes.fromhex(v["request"])
     if v["cmd"] == proto.CMD_PAIR:
-        atype = req[6] if len(req) == 7 else None
-        assert proto.encode_pair(proto.parse_addr(proto.format_addr(req[:6])), atype) == req
+        atype = req[6] if len(req) >= 7 and req[6] != proto.ATYPE_AS_SCANNED else None
+        legacy = len(req) == 8 and bool(req[7] & proto.PAIR_ALLOW_LEGACY)
+        addr = proto.parse_addr(proto.format_addr(req[:6]))
+        assert proto.encode_pair(addr, atype, legacy) == req
     elif v["cmd"] == proto.CMD_FORGET and v["request"] != "ffffffffffff":
         assert proto.parse_addr(proto.format_addr(req)) == req
     elif v["cmd"] == proto.CMD_GET_STATS:
@@ -229,3 +231,8 @@ def test_log_assembler_drops_partial_line_on_gap():
     asm.feed(_log_event(0, "start ", more=True))
     assert asm.feed(_log_event(2, "other")) == (1, "other")
     assert asm.lost == 1
+
+
+@pytest.mark.parametrize("v", VECTORS["presence"], ids=lambda v: v["name"])
+def test_presence_event(v):
+    assert proto.decode_presence(bytes.fromhex(v["payload"])) == (v["cmd"], v["timeout_s"])

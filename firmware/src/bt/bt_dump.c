@@ -2,6 +2,7 @@
 // forwarded into our log at debug level, so `bridgectl logs --level debug`
 // shows them without the UART. Costs nothing above debug level.
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 
 #include "bt/bt_internal.h"
@@ -10,6 +11,27 @@
 #include "hci_dump.h"
 
 static void dump_reset(void) {
+}
+
+// HCI packets that carry keys, PINs or IRKs: never logged, not even at debug
+// level (SECURITY.md SEC-34).
+static bool carries_secret(uint8_t packet_type, const uint8_t *packet, uint16_t len) {
+    if (packet_type == HCI_EVENT_PACKET) {
+        return len > 0 && (packet[0] == HCI_EVENT_LINK_KEY_NOTIFICATION ||
+                           packet[0] == HCI_EVENT_RETURN_LINK_KEYS);
+    }
+    if (len < 2) return false;
+    switch ((uint16_t)(packet[0] | (packet[1] << 8))) {
+    case 0x040B: // Link Key Request Reply
+    case 0x040D: // PIN Code Request Reply
+    case 0x2017: // LE Encrypt
+    case 0x2019: // LE Enable Encryption (LTK)
+    case 0x201A: // LE Long Term Key Request Reply
+    case 0x2027: // LE Add Device To Resolving List (IRKs)
+        return true;
+    default:
+        return false;
+    }
 }
 
 static void dump_packet(uint8_t packet_type, uint8_t in, uint8_t *packet, uint16_t len) {
@@ -21,6 +43,11 @@ static void dump_packet(uint8_t packet_type, uint8_t in, uint8_t *packet, uint16
          packet[0] == HCI_EVENT_TRANSPORT_PACKET_SENT || packet[0] == GAP_EVENT_ADVERTISING_REPORT ||
          packet[0] == HCI_EVENT_LE_META)) {
         return; // periodic noise
+    }
+    if (carries_secret(packet_type, packet, len)) {
+        LOG_DEBUG("hci %s %s(%u): (key material, not shown)", in ? "<" : ">",
+                  packet_type == HCI_EVENT_PACKET ? "evt" : "cmd", len);
+        return;
     }
     char hex[3 * 14 + 1] = {0};
     for (uint16_t i = 0; i < len && i < 14u; i++) snprintf(hex + 3 * i, 4, "%02x ", packet[i]);

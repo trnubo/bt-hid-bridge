@@ -1,7 +1,8 @@
 // BOOTSEL button as an offline control (SPEC M7): hold and release to act,
 // for machines without a browser or the CLI.
 //
-//   release before 5 s   nothing (a bump or a quick press)
+//   release before 5 s   a press: confirms a command waiting for presence
+//                        (core/presence.h), else nothing
 //   release 5..25 s      pair the first HID device found in pairing mode
 //   release 25..40 s     forget all bonds
 //   past 40 s            cancelled: releasing does nothing
@@ -30,6 +31,7 @@ typedef enum {
 
 typedef enum {
     BUTTON_ACTION_NONE = 0,
+    BUTTON_ACTION_PRESS,      // released before 5 s
     BUTTON_ACTION_PAIR,
     BUTTON_ACTION_FORGET_ALL,
 } button_action_t;

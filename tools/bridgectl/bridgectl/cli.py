@@ -87,6 +87,11 @@ def cmd_set(c: Client, args) -> int:
     return 0
 
 
+def _ask_for_button(cmd: int, timeout_s: int) -> None:
+    print(f"Press the BOOTSEL button on the bridge to confirm (within {timeout_s} s)...",
+          flush=True)
+
+
 def cmd_reboot(c: Client, args) -> int:
     c.reboot(bootsel=args.command == "bootsel")
     print("rebooting" + (" into BOOTSEL" if args.command == "bootsel" else ""))
@@ -214,7 +219,9 @@ def main(argv=None, transport=None) -> int:
         if transport is None:
             from .transport import HidTransport
             transport = HidTransport(serial=args.serial)
-        return args.fn(Client(transport), args)
+        c = Client(transport)
+        c.on_presence = _ask_for_button
+        return args.fn(c, args)
     except (DeviceError, TimeoutError_, proto.DecodeError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

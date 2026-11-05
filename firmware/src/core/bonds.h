@@ -40,6 +40,12 @@ typedef struct {
 void bonds_init(bonds_t *b);
 // Adds or updates. When full, the oldest entry is replaced (see
 // bonds_victim). Returns the entry.
+// Copies a device name (from the radio or flash) without control characters
+// (C0, DEL, UTF-8-encoded C1), so it can't drive a terminal or log viewer
+// (SECURITY.md SEC-29). Stops at a NUL; always NUL-terminates. Returns the
+// length.
+size_t bt_name_clean(char *dst, size_t cap, const char *src, size_t len);
+
 bond_t *bonds_upsert(bonds_t *b, const uint8_t addr[6], uint8_t atype, uint32_t cod,
                      const char *name);
 // The entry bonds_upsert(addr) would push out, or NULL. The adapter deletes

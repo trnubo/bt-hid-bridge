@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PROTO_VERSION 8u
+#define PROTO_VERSION 9u
 #define PROTO_FRAME_SIZE 64u
 #define PROTO_HEADER_SIZE 5u
 #define PROTO_PAYLOAD_MAX (PROTO_FRAME_SIZE - PROTO_HEADER_SIZE)
@@ -42,6 +42,7 @@ typedef enum {
     PROTO_EVT_PAIRING_PIN = 0x04,
     PROTO_EVT_DEVICE_STATE = 0x05,
     PROTO_EVT_BATTERY = 0x06,
+    PROTO_EVT_PRESENCE_REQUIRED = 0x07, // [cmd][timeout_s]: press BOOTSEL to confirm (M10)
 } proto_event_t;
 
 typedef enum {
@@ -51,6 +52,7 @@ typedef enum {
     PROTO_ST_BAD_VALUE = 3,
     PROTO_ST_UNSUPPORTED = 4,
     PROTO_ST_BUSY = 5,
+    PROTO_ST_DENIED = 6, // presence not confirmed in time (M10)
 } proto_st_t;
 
 typedef struct {

@@ -10,7 +10,6 @@
 #include "pico/time.h"
 #include "platform/storage.h"
 
-#define LEGACY_PIN "0000"
 #define COD_COMPUTER_DESKTOP 0x000104u
 
 bt_ctx_t bt_ctx;
@@ -141,34 +140,15 @@ static void on_inquiry_result(const uint8_t *packet) {
         memcpy(name, gap_event_inquiry_result_get_name(packet), n);
     }
     if (!pairing_scan_result(&bt_ctx.pairing, addr, cod, name)) return;
+    // The stored copy: control characters removed (core/bonds.h).
+    const char *clean = pairing_seen(&bt_ctx.pairing, addr)->name;
     int8_t rssi = gap_event_inquiry_result_get_rssi_available(packet)
                       ? (int8_t)gap_event_inquiry_result_get_rssi(packet)
                       : PROTO_RSSI_UNKNOWN;
     uint8_t p[PROTO_PAYLOAD_MAX];
-    size_t len = proto_scan_result_encode(addr, BT_ATYPE_CLASSIC, cod, rssi, name, p);
+    size_t len = proto_scan_result_encode(addr, BT_ATYPE_CLASSIC, cod, rssi, clean, p);
     if (bt_ctx.emit != NULL) bt_ctx.emit(PROTO_EVT_SCAN_RESULT, p, len);
-    LOG_INFO("scan: %s cod 0x%06lx %s", bd_addr_to_str(addr), (unsigned long)cod, name);
-}
-
-static void on_pin_request(const uint8_t *packet) {
-    bd_addr_t addr;
-    hci_event_pin_code_request_get_bd_addr(packet, addr);
-    // Legacy pairing: we pick the PIN, the user types it on the keyboard.
-    gap_pin_code_response(addr, LEGACY_PIN);
-    uint8_t p[PROTO_PAYLOAD_MAX];
-    size_t len = proto_pin_encode(addr, LEGACY_PIN, p);
-    if (bt_ctx.emit != NULL) bt_ctx.emit(PROTO_EVT_PAIRING_PIN, p, len);
-    LOG_INFO("pairing: legacy PIN for %s: type %s + Enter", bd_addr_to_str(addr), LEGACY_PIN);
-}
-
-static void on_passkey(const uint8_t *packet) {
-    bd_addr_t addr;
-    hci_event_user_passkey_notification_get_bd_addr(packet, addr);
-    uint32_t passkey = hci_event_user_passkey_notification_get_numeric_value(packet);
-    uint8_t p[PROTO_PAYLOAD_MAX];
-    size_t len = proto_passkey_encode(addr, passkey, p);
-    if (bt_ctx.emit != NULL) bt_ctx.emit(PROTO_EVT_PAIRING_PASSKEY, p, len);
-    LOG_INFO("pairing: type %06lu + Enter on %s", (unsigned long)passkey, bd_addr_to_str(addr));
+    LOG_INFO("scan: %s cod 0x%06lx %s", bd_addr_to_str(addr), (unsigned long)cod, clean);
 }
 
 static void on_remote_name(const uint8_t *packet, uint16_t size) {
@@ -190,13 +170,18 @@ static void on_remote_name(const uint8_t *packet, uint16_t size) {
     LOG_INFO("bonds: %s is \"%s\"", bd_addr_to_str(addr), bonds_find(&bt_ctx.bonds, addr)->name);
 }
 
+void bt_log_identity(void) {
+    if (bt_ctx.state != BT_STATE_WORKING) return;
+    bd_addr_t addr;
+    gap_local_bd_addr(addr);
+    LOG_INFO("bt working, addr %s", bd_addr_to_str(addr));
+}
+
 static void on_state(const uint8_t *packet) {
     uint8_t state = btstack_event_state_get_state(packet);
     if (state == HCI_STATE_WORKING) {
         bt_ctx.state = BT_STATE_WORKING;
-        bd_addr_t addr;
-        gap_local_bd_addr(addr);
-        LOG_INFO("bt working, addr %s", bd_addr_to_str(addr));
+        bt_log_identity();
         bt_le_refresh_reconnect(); // wait for bonded LE devices to advertise
         bt_classic_hid_want_bonds(); // page Classic ones that don't come back
     } else if (state == HCI_STATE_OFF && bt_ctx.state == BT_STATE_WORKING) {
@@ -213,7 +198,8 @@ static void hci_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
     switch (hci_event_packet_get_type(packet)) {
     case BTSTACK_EVENT_STATE: on_state(packet); break;
     case GAP_EVENT_INQUIRY_RESULT: on_inquiry_result(packet); break;
-    case HCI_EVENT_PIN_CODE_REQUEST: on_pin_request(packet); break;
+    case HCI_EVENT_PIN_CODE_REQUEST: bt_security_on_pin_request(packet); break;
+    case HCI_EVENT_IO_CAPABILITY_REQUEST: bt_security_on_io_cap_request(packet); break;
     case HCI_EVENT_REMOTE_NAME_REQUEST_COMPLETE: on_remote_name(packet, size); break;
     case HCI_EVENT_CONNECTION_REQUEST: {
         bd_addr_t addr;
@@ -221,7 +207,7 @@ static void hci_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
         bt_classic_hid_connection_request(addr);
         break;
     }
-    case HCI_EVENT_USER_PASSKEY_NOTIFICATION: on_passkey(packet); break;
+    case HCI_EVENT_USER_PASSKEY_NOTIFICATION: bt_security_on_passkey(packet); break;
     case HCI_EVENT_ROLE_CHANGE:
         if (hci_event_role_change_get_status(packet) == 0) {
             bd_addr_t addr;
@@ -284,7 +270,7 @@ void bt_init(hub_t *hub, const settings_t *settings, bt_event_fn emit) {
     gap_ssp_set_authentication_requirement(SSP_IO_AUTHREQ_MITM_PROTECTION_NOT_REQUIRED_GENERAL_BONDING);
     gap_ssp_set_auto_accept(1);
     gap_secure_connections_enable(true);
-    gap_set_bondable_mode(1);
+    bt_security_init(); // not bondable outside a pairing window; 16-byte keys
     gap_set_default_link_policy_settings(LM_LINK_POLICY_ENABLE_SNIFF_MODE |
                                          LM_LINK_POLICY_ENABLE_ROLE_SWITCH);
     hci_set_master_slave_policy(HCI_ROLE_MASTER);
@@ -305,6 +291,7 @@ void bt_init(hub_t *hub, const settings_t *settings, bt_event_fn emit) {
 
 void bt_task(uint32_t now_ms) {
     pairing_task(&bt_ctx.pairing, now_ms);
+    bt_security_task();
     bt_classic_hid_task(now_ms);
     bt_le_hid_task(now_ms);
 }

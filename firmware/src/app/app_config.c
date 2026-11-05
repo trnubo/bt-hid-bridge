@@ -9,6 +9,7 @@
 #include "core/inject.h"
 #include "core/log_stream.h"
 #include "core/loop_stats.h"
+#include "core/presence.h"
 #include "core/proto_payload.h"
 #include "pico/time.h"
 #include "platform/reboot.h"
@@ -23,6 +24,7 @@ static settings_t *s_settings;
 static app_counters_t *s_counters;
 static frame_queue_t s_fq;
 static loop_stats_t s_loop;
+static presence_t s_presence;
 
 _Static_assert(BRIDGE_MAX_DEVICES >= 1 && BRIDGE_MAX_DEVICES <= PROTO_STATS_SLOTS_MAX,
                "GET_STATS reports up to 8 device slots");
@@ -122,6 +124,14 @@ static void setting_changed(uint8_t id) {
     LOG_INFO("setting %u changed", id);
 }
 
+static cmd_env_t s_env;
+
+// A host that starts reading the log missed the start-up lines.
+static void set_log_subscribed(bool on) {
+    log_stream_set_enabled(on);
+    if (on && s_env.bt != NULL) bt_log_identity();
+}
+
 #if BRIDGE_ENABLE_INJECT
 static inject_t s_inject;
 
@@ -135,14 +145,13 @@ static const cmd_env_t k_env = {
     .get_status = get_status,
     .get_stats = get_stats,
     .request_reboot = request_reboot,
-    .set_log_subscribed = log_stream_set_enabled,
+    .set_log_subscribed = set_log_subscribed,
     .setting_changed = setting_changed,
 #if BRIDGE_ENABLE_INJECT
     .inject = do_inject,
 #endif
     .settings = NULL, // set in app_config_init
 };
-static cmd_env_t s_env;
 
 void app_config_init(hub_t *hub, settings_t *settings, app_counters_t *counters, bool bt) {
     s_hub = hub;
@@ -152,6 +161,7 @@ void app_config_init(hub_t *hub, settings_t *settings, app_counters_t *counters,
     s_settings = settings;
     s_counters = counters;
     fq_init(&s_fq);
+    presence_init(&s_presence);
     loop_stats_reset(&s_loop, app_now_ms());
     s_env = k_env;
     s_env.settings = settings;
@@ -169,15 +179,65 @@ void app_config_rx(const uint8_t *buf, size_t len) {
     s_inbox_full = true;
 }
 
+static void respond(const proto_frame_t *req) {
+    proto_frame_t resp;
+    if (!cmd_handle(&s_env, req, &resp) || !fq_push_response(&s_fq, &resp)) {
+        s_counters->cfg_errors++;
+    }
+}
+
+static const char *const k_presence_says[] = {
+    [PROTO_CMD_PAIR] = "pair", [PROTO_CMD_FORGET] = "forget", [PROTO_CMD_REBOOT_BOOTSEL] = "bootloader"};
+
+// Commands that could let host software take over the bridge wait for a
+// press of the button (core/presence.h, SECURITY.md SEC-36).
+static bool hold_for_presence(const proto_frame_t *req) {
+    if (!presence_needed(req)) return false;
+    if (req->cmd != PROTO_CMD_REBOOT_BOOTSEL && s_env.bt == NULL) return false; // UNSUPPORTED anyway
+    if (!presence_hold(&s_presence, req, app_now_ms())) {
+        proto_frame_t resp;
+        proto_response_init(&resp, req, PROTO_ST_BUSY); // one at a time
+        if (!fq_push_response(&s_fq, &resp)) s_counters->cfg_errors++;
+        return true;
+    }
+    uint8_t ev[2];
+    size_t n = presence_event_encode(req->cmd, (uint8_t)(PRESENCE_TIMEOUT_MS / 1000u), ev);
+    app_config_emit(PROTO_EVT_PRESENCE_REQUIRED, ev, n);
+    LOG_INFO("presence: press the button to confirm %s (%u s)", k_presence_says[req->cmd],
+             (unsigned)(PRESENCE_TIMEOUT_MS / 1000u));
+    return true;
+}
+
 static void handle_inbox(void) {
     if (!s_inbox_full) return;
     proto_frame_t req;
-    proto_frame_t resp;
-    if (proto_decode(s_inbox, s_inbox_len, &req) != PROTO_OK ||
-        !cmd_handle(&s_env, &req, &resp) || !fq_push_response(&s_fq, &resp)) {
+    if (proto_decode(s_inbox, s_inbox_len, &req) != PROTO_OK) {
         s_counters->cfg_errors++;
+    } else if (!hold_for_presence(&req)) {
+        respond(&req);
     }
     s_inbox_full = false;
+}
+
+static void presence_task(void) {
+    proto_frame_t req;
+    if (!presence_expired(&s_presence, app_now_ms(), &req)) return;
+    LOG_INFO("presence: not confirmed, %s refused", k_presence_says[req.cmd]);
+    proto_frame_t resp;
+    proto_response_init(&resp, &req, PROTO_ST_DENIED);
+    if (!fq_push_response(&s_fq, &resp)) s_counters->cfg_errors++;
+}
+
+bool app_config_presence_press(void) {
+    proto_frame_t req;
+    if (!presence_confirm(&s_presence, &req)) return false;
+    LOG_INFO("presence: confirmed %s", k_presence_says[req.cmd]);
+    respond(&req);
+    return true;
+}
+
+bool app_config_presence_pending(void) {
+    return s_presence.pending;
 }
 
 static void transmit(void) {
@@ -202,6 +262,7 @@ static void reboot_task(void) {
 
 void app_config_task(void) {
     handle_inbox();
+    presence_task();
     transmit();
     reboot_task();
 #if BRIDGE_ENABLE_INJECT
@@ -211,6 +272,7 @@ void app_config_task(void) {
 
 void app_config_on_usb_reset(void) {
     fq_clear(&s_fq);
+    presence_init(&s_presence); // nobody is waiting for that answer any more
     log_stream_set_enabled(false);
     s_inbox_full = false;
 }

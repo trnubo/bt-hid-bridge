@@ -73,7 +73,7 @@ void app_init(bool cyw43_ok) {
 
 static const char *const k_button_says[] = {
     [BUTTON_UP] = "released",
-    [BUTTON_HELD] = "held (release now: nothing)",
+    [BUTTON_HELD] = "held (release now: confirm, if asked)",
     [BUTTON_ARMED_PAIR] = "held 5 s (release now: pair)",
     [BUTTON_ARMED_FORGET] = "held 25 s (release now: forget all devices)",
     [BUTTON_CANCELLED] = "held 40 s (cancelled, release)",
@@ -87,6 +87,10 @@ static void button_task(uint32_t now) {
     if (button_state_changed(&s_button, now, &st) && st != BUTTON_UP) {
         LOG_INFO("button: %s", k_button_says[st]);
     }
+    if (a == BUTTON_ACTION_PRESS) {
+        (void)app_config_presence_press();
+        return;
+    }
     if (!s_bt) return; // no radio: nothing to pair or forget
     if (a == BUTTON_ACTION_PAIR) {
         (void)bt_button_pair();
@@ -98,7 +102,8 @@ static void button_task(uint32_t now) {
 
 static void led_task(uint32_t now) {
     bool pairing = s_bt && bt_pairing_state() != 0u;
-    led_mode_t m = led_mode(button_state(&s_button, now), pairing, s_confirm_until_ms, now);
+    led_mode_t m = led_mode(button_state(&s_button, now), app_config_presence_pending(), pairing,
+                            s_confirm_until_ms, now);
     bool on = led_pattern_on(m, now);
     if (on != s_led_on) {
         s_led_on = on;

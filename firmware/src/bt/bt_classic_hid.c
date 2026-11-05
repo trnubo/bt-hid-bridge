@@ -130,6 +130,7 @@ static void on_report(const uint8_t *packet) {
     if (c == NULL) return;
     const uint8_t *r = hid_subevent_report_get_report(packet);
     uint16_t len = hid_subevent_report_get_report_len(packet);
+#if BRIDGE_DEBUG_LOG_REPORTS // keystrokes: never in Release (SECURITY.md SEC-33)
     if (c->raw_logged < RAW_REPORTS_LOGGED) {
         c->raw_logged++;
         char hex[3 * 16 + 1] = {0};
@@ -138,6 +139,7 @@ static void on_report(const uint8_t *packet) {
         }
         LOG_INFO("hid: slot %u report (%u): %s", c->slot, len, hex);
     }
+#endif
     if (c->report_mode) {
         classic_layout_report(c, r, len);
         return;

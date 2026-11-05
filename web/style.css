@@ -99,6 +99,8 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accen
 .warn { background: var(--warn-bg); border-color: var(--warn-line); }
 .banner.warn { border: 1px solid var(--warn-line); }
 .banner.error { background: var(--err-bg); border: 1px solid var(--err-line); }
+.banner.presence { border: 2px solid var(--accent); font-weight: 600; }
+label.check { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0 0 12px; }
 
 .table-wrap { overflow-x: auto; }
 table.list { width: 100%; border-collapse: collapse; font-size: 0.93rem; }

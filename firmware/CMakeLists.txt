@@ -21,19 +21,23 @@ endif()
 
 pico_sdk_init()
 
-option(BRIDGE_ENABLE_RESET_IFACE "Expose the picotool USB reset interface" ON)
-# INJECT (virtual devices for testing) is for debug builds only (SPEC §7).
+# Debug-only features (SPEC §7, M10; SECURITY.md SEC-33, SEC-37, SEC-38):
+# INJECT (virtual devices), the picotool reset interface (any host program
+# could reboot a Release bridge into BOOTSEL and flash it) and logging of
+# input report contents (keystrokes). scripts/ci.sh checks Release has none.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(_inject_default ON)
+    set(_debug_default ON)
 else()
-    set(_inject_default OFF)
+    set(_debug_default OFF)
 endif()
-option(BRIDGE_ENABLE_INJECT "Compile the INJECT config command" ${_inject_default})
+option(BRIDGE_ENABLE_RESET_IFACE "Expose the picotool USB reset interface" ${_debug_default})
+option(BRIDGE_ENABLE_INJECT "Compile the INJECT config command" ${_debug_default})
+option(BRIDGE_DEBUG_LOG_REPORTS "Log the first input reports of each connection" ${_debug_default})
 set(BRIDGE_USB_PID "0xFF01" CACHE STRING "USB PID (placeholder until allocated by Raspberry Pi)")
 # Concurrent devices (SPEC §6.1); sizes every per-device pool. 1..8.
 set(BRIDGE_MAX_DEVICES 4 CACHE STRING "Concurrent Bluetooth/virtual devices")
 set(BRIDGE_VERSION_MAJOR 0)
-set(BRIDGE_VERSION_MINOR 9)
+set(BRIDGE_VERSION_MINOR 10)
 set(BRIDGE_VERSION_PATCH 0)
 set(BRIDGE_VERSION "${BRIDGE_VERSION_MAJOR}.${BRIDGE_VERSION_MINOR}.${BRIDGE_VERSION_PATCH}")
 
@@ -62,6 +66,8 @@ set(BRIDGE_SOURCES
     src/bt/bt_classic_report.c
     src/bt/bt_le_hids.c
     src/bt/bt_le_link.c
+    src/bt/bt_le_sm.c
+    src/bt/bt_security.c
     src/bt/bt_dump.c
     src/usb/hid_report_desc.c
     src/usb/usb_descriptors.c
@@ -100,6 +106,7 @@ target_compile_definitions(bridge PRIVATE
     BRIDGE_MAX_DEVICES=${BRIDGE_MAX_DEVICES}
     BRIDGE_ENABLE_RESET_IFACE=$<BOOL:${BRIDGE_ENABLE_RESET_IFACE}>
     BRIDGE_ENABLE_INJECT=$<BOOL:${BRIDGE_ENABLE_INJECT}>
+    BRIDGE_DEBUG_LOG_REPORTS=$<BOOL:${BRIDGE_DEBUG_LOG_REPORTS}>
     $<$<CONFIG:Release>:BRIDGE_LOG_COMPILE_MIN=1>
     PICO_DEFAULT_UART_BAUD_RATE=115200
     CYW43_LWIP=0   # poll arch without lwIP: Wi-Fi is never used
@@ -110,6 +117,7 @@ target_link_libraries(bridge PRIVATE
     pico_unique_id
     pico_cyw43_arch_poll
     hardware_watchdog
+    pico_rand
     tinyusb_device
     pico_usb_reset_interface_headers
     pico_btstack_classic

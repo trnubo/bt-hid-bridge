@@ -388,6 +388,25 @@ Each milestone ends with: CI green, `docs/hw-tests/Mx.md` written, human hardwar
 - Built as: core/magic_mouse.c (record parser, Linux's low-resolution scroll with acceleration off, `emulate_3button`), settings 9 `magic_mouse_scroll` (0 off, 1..63, default 48 as preferred on hardware, live) and 10 `magic_mouse_middle` (default off: clicks stay as in M6), protocol v8. The enable is sent 200 ms after the descriptor when either setting is non-zero; a touch-scroll never wakes the host (only button presses do, §5.6).
 - **Acceptance:** vertical and horizontal scrolling with the Magic Mouse feels natural in a browser and a terminal on Linux (human); pointer, clicks, wakeup and stuck-button behaviour unchanged; no dropped reports.
 
+### M10: Security hardening (P1)
+SECURITY.md was written after M9; docs/investigations/security-audit.md checks the firmware against it. M10 fixes the P1 gaps (an attacker in radio range or on the host could type on the host or read keystrokes) plus two small P2 items. Decisions of 2026-11-05 are marked (decided).
+- **Pairing only in a window, only for its target (G1, G2).** Classic: `ENABLE_EXPLICIT_IO_CAPABILITIES_REPLY`; an IO capability request (and a PIN request) is answered only if the pairing window is open for that address, else refused, so a device spoofing a bonded address can't re-pair. Bondable only during a window. LE: SM pairing declined unless the window is open for that address; a reconnect must re-encrypt with the stored key. The policy is a pure function in core/pairing with host tests.
+- **No keystrokes in logs (G3).** Input reports are logged only in builds with `BRIDGE_DEBUG_LOG_REPORTS` (Debug default); CI checks Release has neither it nor INJECT. Passkeys are no longer logged, only the PAIRING_PASSKEY event carries them (G15).
+- **16-byte encryption keys (G4)** on Classic and LE.
+- **Presence confirmation (G5, decided).** PAIR, FORGET and REBOOT_BOOTSEL need a short BOOTSEL press (released before 5 s) within 10 s. The bridge sends a PRESENCE_REQUIRED event at once and the response when the press comes (or `denied` after 10 s); bridgectl and the web page tell the user to press the button. Button pairing (holding BOOTSEL) is already physical. Read-only commands and ordinary settings need nothing.
+- **picotool reset interface off in Release (G6, decided)**; Debug keeps it. A Release bridge is updated with `bridgectl bootsel` (presence-confirmed) or by holding BOOTSEL while plugging in.
+- **Legacy PIN (G7, decided).** Refused unless PAIR asks for it ("allow legacy pairing" in the CLI and page, with a warning); then a random 6-digit PIN from the hardware TRNG is shown, never `0000`.
+- **Device names sanitised (G13)**: control characters stripped when stored (core/, tested), so logs and terminals can't be driven by a name.
+- Protocol v9 for PRESENCE_REQUIRED, the PAIR legacy flag and the new status.
+- **Acceptance:** all four test devices pair (passkey where they can) and reconnect as before; pairing a bonded address outside a window is refused (host tests; on hardware only if a spoofing device is available, docs/investigations/security-audit.md); PAIR, FORGET and BOOTSEL wait for the button and are refused without it; a Release build logs no report contents and has no reset interface.
+
+### M11: Security hardening (P2)
+- Request MITM protection on Classic and LE (G8); record per bond what the pairing achieved (Secure Connections, MITM, key size, method, time) and show weak pairings in the CLI and page (G9); disconnect an SC bond that reconnects without SC (G10, BLUFFS/BIAS).
+- Per-address backoff after failed authentication (G12); per-device report rate limit (G14).
+- BTstack and cyw43 versions in GET_INFO (G17); factory reset behind presence (G18); passive scanning outside pairing (G20); CI check that unused BTstack parts aren't linked (G21).
+- Also (from the M10 session, not security): show a Magic Mouse's multitouch state in `bridgectl devices` and the page (once it failed to scroll after a bridge restart, unlogged; docs/hw-tests/M10.md).
+- Deferred options (decided 2026-11-05): strict security mode (G11), post-pairing quarantine with a confirmation code (G16), bond encryption at rest (SECURITY.md §12 Tier 1: accepted, not now).
+
 ## 10. Embedded coding rules
 
 Size and structure:

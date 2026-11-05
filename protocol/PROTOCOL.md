@@ -1,7 +1,10 @@
 # Config protocol
 
-Version **8**.
+Version **9**.
 
+Changes from 8: presence confirmation (PAIR, FORGET and REBOOT_BOOTSEL wait
+for a press of the bridge's button: PRESENCE_REQUIRED event 0x07, status 6
+DENIED); PAIR takes an optional flags byte (bit 0: allow legacy PIN pairing).
 Changes from 7: settings 9 `magic_mouse_scroll` and 10 `magic_mouse_middle`.
 Changes from 6: the device entry gained battery level and age before the name
 (name moves to offset 17) and flag bit 7 (charging); BATTERY event (0x06).
@@ -68,9 +71,24 @@ were lost; `events_dropped` in `GET_STATUS` counts them too.
 | 2 | BAD_LENGTH | payload length wrong for the command |
 | 3 | BAD_VALUE | value out of range |
 | 4 | UNSUPPORTED | e.g. unknown setting id |
-| 5 | BUSY | reserved |
+| 5 | BUSY | the command can't run now (e.g. pairing in progress, another command waiting for presence) |
+| 6 | DENIED | presence not confirmed: the bridge's button wasn't pressed within the time given in PRESENCE_REQUIRED |
 
 On any error the response payload is empty.
+
+### Presence confirmation
+
+PAIR, FORGET and REBOOT_BOOTSEL could let any program on the host (or a
+website given WebHID access) take over the bridge, so they need a person at
+the bridge (SECURITY.md SEC-36). A well-formed request of one of them is not
+answered at once: the bridge sends a PRESENCE_REQUIRED event, its status LED
+double-flashes, and the command runs when the BOOTSEL button is pressed and
+released (under 5 s). The response then arrives as usual (same seq), or with
+status DENIED after the timeout. Other commands are answered meanwhile;
+another of the three gets BUSY while one is waiting. Clients wait at least
+the timeout plus a margin for these responses. Malformed requests get their
+error at once. Holding BOOTSEL for 5 s or more still means button pairing or
+forget all (SPEC M7); those are physical already.
 
 ## Commands
 
@@ -80,15 +98,15 @@ On any error the response payload is empty.
 | 0x02 | GET_STATUS | none | Status (57 bytes) |
 | 0x03 | LOG_SUBSCRIBE | `[enable u8]` (0/1) | none |
 | 0x04 | REBOOT | none | none; reboots ~50 ms after the response is sent |
-| 0x05 | REBOOT_BOOTSEL | none | none; reboots into the UF2 bootloader |
+| 0x05 | REBOOT_BOOTSEL | none | none; reboots into the UF2 bootloader. Needs presence |
 | 0x06 | GET_SETTINGS | none | Settings list |
 | 0x07 | SET_SETTING | one Settings entry | the stored entry, echoed |
 | 0x08 | GET_STATS | none, or `[flags u8]`: bit 0 starts a new window after reading | Stats (19 + 5 per slot bytes). BAD_VALUE for unknown flag bits |
 | 0x10 | INJECT | see below; debug builds only | see below |
 | 0x20 | SCAN_START | `[seconds u8]` 1..60 | none; Classic inquiry and BLE scan together. SCAN_RESULT events, then DEVICE_STATE "scan complete" after the given time. BUSY while pairing or Bluetooth isn't up; BAD_VALUE for 0 or > 60. Bonded BLE devices can't reconnect while a scan runs |
 | 0x21 | SCAN_STOP | none | none |
-| 0x22 | PAIR | `[addr 6]` or `[addr 6][atype]` | none; DEVICE_STATE pairing, then PAIRING_PASSKEY or PAIRING_PIN if the keyboard needs one, then paired + connected, or failed. Without atype: the type seen in the last scan, else Classic. Pairs afresh even if already bonded. One pairing at a time (BUSY); gives up after 60 s. BAD_VALUE for an unknown atype or a device that is connected |
-| 0x23 | FORGET | `[addr 6]`; `ff ff ff ff ff ff` = all | none; disconnects, deletes the link key and record, DEVICE_STATE forgotten. BAD_VALUE if not paired |
+| 0x22 | PAIR | `[addr 6]`, `[addr 6][atype]` or `[addr 6][atype][flags]`; atype 0xFF = as seen in the last scan; flags bit 0: allow legacy PIN pairing (pre-2.1 keyboards: weak, offered only when asked for) | needs presence; none; DEVICE_STATE pairing, then PAIRING_PASSKEY or PAIRING_PIN if the keyboard needs one, then paired + connected, or failed. Without atype: the type seen in the last scan, else Classic. Pairs afresh even if already bonded. Only the device being paired may pair: other pairing attempts are refused at any time (a bonded device reconnects with its stored key). One pairing at a time (BUSY); gives up after 60 s. BAD_VALUE for an unknown atype, unknown flag bits or a device that is connected |
+| 0x23 | FORGET | `[addr 6]`; `ff ff ff ff ff ff` = all | needs presence; none; disconnects, deletes the link key and record, DEVICE_STATE forgotten. BAD_VALUE if not paired |
 | 0x24 | LIST_DEVICES | `[index u8]` | Device entry for that index, or just `[total][index]` past the end |
 
 Bluetooth commands return UNSUPPORTED when the radio failed to start.
@@ -235,9 +253,10 @@ isn't a virtual device, or a zero delay.
 | 0x01 | LOG | `[level u8][flags u8][text, up to 57 bytes]` |
 | 0x02 | SCAN_RESULT | `[addr 6][atype][class u24][rssi i8, 127 = unknown][name...]`, name up to 48 bytes UTF-8. Classic: only HID peripherals (major class 0x05), class = class of device. BLE: devices advertising the HID service (0x1812) or a HID appearance, class = appearance (0 = unknown). Each device once per scan, again if its name arrives later (BLE: usually in the scan response) |
 | 0x03 | PAIRING_PASSKEY | `[addr 6][passkey u32]`: the user types it (6 digits, leading zeros) on the keyboard, then Enter |
-| 0x04 | PAIRING_PIN | `[addr 6][pin ascii]`: legacy pairing; the user types the PIN then Enter |
+| 0x04 | PAIRING_PIN | `[addr 6][pin ascii]`: legacy pairing (only when PAIR allowed it); a random 6-digit PIN the user types then Enter |
 | 0x05 | DEVICE_STATE | `[addr 6][state][status][slot, 0xFF = none]`. State: 1 pairing, 2 paired, 3 connected, 4 disconnected, 5 failed (status = HCI error code), 6 forgotten, 7 scan complete (addr zero) |
 | 0x06 | BATTERY | `[addr 6][level u8, percent][flags u8: bit 0 charging]`: a connected device reported a new battery level or charging state (or its first). Sources: HID battery fields in its report descriptor (Absolute State Of Charge 0x85:0x65 is already percent; Battery Strength 0x06:0x20 is scaled over its logical range), or the BLE Battery Service. Never estimated |
+| 0x07 | PRESENCE_REQUIRED | `[cmd u8][timeout_s u8]`: command `cmd` waits for a press of the bridge's button, at most `timeout_s` seconds (see Presence confirmation) |
 
 **LOG**: one log line, UTF-8, no trailing newline. Lines longer than 57 bytes
 are split across consecutive events; every chunk except the last has flag

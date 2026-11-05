@@ -19,11 +19,26 @@ static int index_of(const bonds_t *b, const uint8_t addr[6]) {
 // Names come from the radio and from flash: stop at an embedded NUL so the
 // stored form is always a plain C string (and round-trips through flash).
 static void set_name(bond_t *e, const char *name, size_t len) {
-    if (len > BOND_NAME_MAX) len = BOND_NAME_MAX;
-    const char *nul = memchr(name, '\0', len);
-    if (nul != NULL) len = (size_t)(nul - name);
-    memset(e->name, 0, sizeof e->name);
-    memcpy(e->name, name, len);
+    bt_name_clean(e->name, sizeof e->name, name, len);
+}
+
+size_t bt_name_clean(char *dst, size_t cap, const char *src, size_t len) {
+    if (cap == 0u) return 0;
+    size_t n = 0;
+    for (size_t i = 0; i < len && src[i] != '\0' && n + 1u < cap; i++) {
+        uint8_t c = (uint8_t)src[i];
+        if (c < 0x20u || c == 0x7Fu) continue; // C0 controls, DEL
+        // C1 controls (U+0080..U+009F, UTF-8 C2 80..C2 9F): some terminals
+        // act on them (U+009B is CSI).
+        if (c == 0xC2u && i + 1u < len && (uint8_t)src[i + 1] >= 0x80u &&
+            (uint8_t)src[i + 1] <= 0x9Fu) {
+            i++;
+            continue;
+        }
+        dst[n++] = (char)c;
+    }
+    memset(dst + n, 0, cap - n);
+    return n;
 }
 
 const bond_t *bonds_victim(const bonds_t *b, const uint8_t addr[6]) {

@@ -35,6 +35,7 @@ button_action_t button_update(button_t *b, bool pressed, uint32_t now_ms) {
     switch (s) {
     case BUTTON_ARMED_PAIR: return BUTTON_ACTION_PAIR;
     case BUTTON_ARMED_FORGET: return BUTTON_ACTION_FORGET_ALL;
+    case BUTTON_HELD: return BUTTON_ACTION_PRESS;
     default: return BUTTON_ACTION_NONE;
     }
 }

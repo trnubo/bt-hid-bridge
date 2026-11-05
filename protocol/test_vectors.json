@@ -1,5 +1,5 @@
 {
- "protocol_version": 8,
+ "protocol_version": 9,
  "frames": [
   {
    "name": "get_info request",
@@ -94,7 +94,7 @@
    "build_flags": 4,
    "git": "6d8b6950ec86",
    "board": "pico2_w",
-   "payload": "08000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
+   "payload": "09000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
   },
   {
    "name": "debug dirty",
@@ -106,7 +106,7 @@
    "build_flags": 7,
    "git": "6d8b6950ec86-dirty",
    "board": "pico2_w",
-   "payload": "0801020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
+   "payload": "0901020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
   },
   {
    "name": "truncated strings",
@@ -118,7 +118,7 @@
    "build_flags": 0,
    "git": "0123456789abcdef0123456789",
    "board": "a-very-long-board-name",
-   "payload": "0800000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
+   "payload": "0900000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
   }
  ],
  "status": [
@@ -664,6 +664,11 @@
    "request": "f1e2d3c4b5a602"
   },
   {
+   "name": "pair, legacy PIN allowed, type as scanned",
+   "cmd": 34,
+   "request": "dc2c26a1b2c3ff01"
+  },
+  {
    "name": "forget one",
    "cmd": 35,
    "request": "dc2c26a1b2c3"
@@ -698,6 +703,20 @@
    "level": 100,
    "charging": true,
    "payload": "fa784f057e636401"
+  }
+ ],
+ "presence": [
+  {
+   "name": "pair, 10 s",
+   "cmd": 34,
+   "timeout_s": 10,
+   "payload": "220a"
+  },
+  {
+   "name": "bootsel, 10 s",
+   "cmd": 5,
+   "timeout_s": 10,
+   "payload": "050a"
   }
  ]
 }

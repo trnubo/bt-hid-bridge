@@ -90,12 +90,7 @@ static bool record(pairing_t *p, const uint8_t addr[6], uint8_t atype, uint32_t 
     s->atype = atype;
     s->discoverable = s->discoverable || discoverable;
     if (cod != 0u) s->cod = cod & 0xFFFFFFu;
-    if (has_name) {
-        size_t n = strlen(name);
-        if (n > BOND_NAME_MAX) n = BOND_NAME_MAX;
-        memcpy(s->name, name, n);
-        s->name[n] = '\0';
-    }
+    if (has_name) bt_name_clean(s->name, sizeof s->name, name, strlen(name));
     return true;
 }
 
@@ -117,10 +112,13 @@ bool pairing_scan_result_le(pairing_t *p, const uint8_t addr[6], uint8_t atype,
 static proto_st_t start_pair(pairing_t *p, const uint8_t addr[6], uint8_t atype,
                              uint32_t now_ms);
 
-proto_st_t pairing_pair(pairing_t *p, const uint8_t addr[6], uint8_t atype, uint32_t now_ms) {
+proto_st_t pairing_pair(pairing_t *p, const uint8_t addr[6], uint8_t atype, bool allow_legacy,
+                        uint32_t now_ms) {
     if (p->state == PAIRING_CONNECTING) return PROTO_ST_BUSY;
     set_auto(p, false); // the user picked a device: normal pairing (passkey)
-    return start_pair(p, addr, atype, now_ms);
+    proto_st_t st = start_pair(p, addr, atype, now_ms);
+    if (st == PROTO_ST_OK) p->allow_legacy = allow_legacy;
+    return st;
 }
 
 static proto_st_t start_pair(pairing_t *p, const uint8_t addr[6], uint8_t atype,
@@ -137,6 +135,7 @@ static proto_st_t start_pair(pairing_t *p, const uint8_t addr[6], uint8_t atype,
         return PROTO_ST_BUSY;
     }
     p->state = PAIRING_CONNECTING;
+    p->allow_legacy = false;
     memcpy(p->target, addr, 6);
     p->target_atype = atype;
     p->deadline_ms = now_ms + PAIRING_TIMEOUT_MS;
@@ -191,4 +190,21 @@ const pairing_seen_t *pairing_seen(const pairing_t *p, const uint8_t addr[6]) {
 
 bool pairing_accept_incoming(const pairing_t *p, const uint8_t addr[6], bool bonded) {
     return bonded || pairing_is_target(p, addr);
+}
+
+bool pairing_may_pair(const pairing_t *p, const uint8_t addr[6]) {
+    return pairing_is_target(p, addr);
+}
+
+bool pairing_may_use_legacy_pin(const pairing_t *p, const uint8_t addr[6]) {
+    return pairing_may_pair(p, addr) && p->allow_legacy;
+}
+
+void pairing_pin_from_random(uint32_t random, char out[PAIRING_PIN_DIGITS + 1u]) {
+    uint32_t v = random % 1000000u; // bias of ~1e-4 per value: irrelevant here
+    for (int i = (int)PAIRING_PIN_DIGITS - 1; i >= 0; i--) {
+        out[i] = (char)('0' + v % 10u);
+        v /= 10u;
+    }
+    out[PAIRING_PIN_DIGITS] = '\0';
 }

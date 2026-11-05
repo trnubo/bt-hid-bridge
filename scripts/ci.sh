@@ -20,9 +20,18 @@ fi
 for type in Release Debug; do
     step "firmware $type"
     dir=firmware/build-ci-${type,,}
-    cmake -S firmware -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=$type > /dev/null
+    # -U: debug-only options take their build-type default, not a cached value.
+    cmake -S firmware -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=$type -UBRIDGE_ENABLE_INJECT \
+        -UBRIDGE_ENABLE_RESET_IFACE -UBRIDGE_DEBUG_LOG_REPORTS > /dev/null
     ninja -C "$dir" | grep -A1 -E '^\s+text' || true
 done
+# Release: no INJECT, no picotool reset interface, no report (keystroke)
+# logging (SPEC M10, SECURITY.md SEC-33/37/38).
+if grep -E '^BRIDGE_(ENABLE_INJECT|ENABLE_RESET_IFACE|DEBUG_LOG_REPORTS):BOOL=ON' \
+        firmware/build-ci-release/CMakeCache.txt; then
+    echo "Release build has a debug-only feature enabled" >&2
+    exit 1
+fi
 
 for cc in gcc clang; do
     step "host tests ($cc, ASan + UBSan, descriptor check)"

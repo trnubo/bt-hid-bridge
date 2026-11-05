@@ -21,6 +21,9 @@
 #define ENABLE_SOFTWARE_AES128
 #define ENABLE_MICRO_ECC_FOR_LE_SECURE_CONNECTIONS
 #define ENABLE_LE_SECURE_CONNECTIONS
+// We answer IO capability requests ourselves: only the pairing target may
+// pair (bt_security.c, SECURITY.md SEC-11).
+#define ENABLE_EXPLICIT_IO_CAPABILITIES_REPLY
 
 // --- CYW43 transport requirements (btstack_hci_transport_cyw43.c) ------------
 #define HCI_OUTGOING_PRE_BUFFER_SIZE 4 // multiple of 4, >= CYW43 header

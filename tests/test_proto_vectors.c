@@ -1,6 +1,7 @@
 // Codec checks against protocol/test_vectors.json (shared with bridgectl).
 #include <string.h>
 
+#include "core/presence.h"
 #include "core/proto.h"
 #include "core/proto_bt.h"
 #include "core/proto_payload.h"
@@ -113,6 +114,15 @@ static void test_battery_event(void) {
     }
 }
 
+static void test_presence_event(void) {
+    for (size_t i = 0; i < TV_PRESENCES_COUNT; i++) {
+        const tv_presence_t *v = &tv_presences[i];
+        uint8_t out[2];
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, presence_event_encode(v->cmd, v->timeout_s, out), v->name);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+}
+
 static void test_settings_encode(void) {
     for (size_t i = 0; i < TV_SETTINGS_COUNT; i++) {
         const tv_settings_t *v = &tv_settings[i];
@@ -220,5 +230,6 @@ int main(void) {
     RUN_TEST(test_bt_events);
     RUN_TEST(test_stats);
     RUN_TEST(test_battery_event);
+    RUN_TEST(test_presence_event);
     return UNITY_END();
 }

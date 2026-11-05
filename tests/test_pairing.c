@@ -133,13 +133,13 @@ static void test_seen_list_bounded(void) {
 
 static void test_pair_success(void) {
     pairing_scan_start(&p, 10, 0);
-    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 1000));
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 1000));
     TEST_ASSERT_EQUAL_INT(1, stops); // scan stopped first
     TEST_ASSERT_EQUAL(PAIRING_CONNECTING, p.state);
     TEST_ASSERT_EQUAL_UINT8(DEV_STATE_PAIRING, last_state);
     TEST_ASSERT_TRUE(pairing_is_target(&p, A));
     TEST_ASSERT_FALSE(pairing_is_target(&p, B));
-    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_pair(&p, B, PAIRING_ATYPE_AUTO, 1000));
+    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_pair(&p, B, PAIRING_ATYPE_AUTO, false, 1000));
     TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_scan_start(&p, 5, 0));
     pairing_finished(&p, B, 0); // not the target: ignored
     TEST_ASSERT_EQUAL(PAIRING_CONNECTING, p.state);
@@ -150,12 +150,12 @@ static void test_pair_success(void) {
 }
 
 static void test_pair_failure_and_timeout(void) {
-    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 0);
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 0);
     pairing_finished(&p, A, 0x05);
     TEST_ASSERT_EQUAL_UINT8(DEV_STATE_FAILED, last_state);
     TEST_ASSERT_EQUAL_UINT8(0x05, last_status);
 
-    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 1000);
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 1000);
     pairing_task(&p, 1000 + PAIRING_TIMEOUT_MS - 1);
     TEST_ASSERT_EQUAL(PAIRING_CONNECTING, p.state);
     TEST_ASSERT_EQUAL_INT(0, cancels);
@@ -167,9 +167,9 @@ static void test_pair_failure_and_timeout(void) {
 
 static void test_pair_rejects(void) {
     const uint8_t zero[6] = {0};
-    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_pair(&p, zero, PAIRING_ATYPE_AUTO, 0));
+    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_pair(&p, zero, PAIRING_ATYPE_AUTO, false, 0));
     connect_ok = false;
-    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 0));
+    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 0));
     TEST_ASSERT_EQUAL(PAIRING_IDLE, p.state);
 }
 
@@ -209,25 +209,64 @@ static void test_pair_address_type(void) {
     bt_adv_t kb = adv(true, BT_APPEARANCE_KEYBOARD, "K");
     pairing_scan_start(&p, 10, 0);
     pairing_scan_result_le(&p, B, BT_ATYPE_LE_PUBLIC, &kb);
-    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, B, PAIRING_ATYPE_AUTO, 0));
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, B, PAIRING_ATYPE_AUTO, false, 0));
     TEST_ASSERT_EQUAL_UINT8(BT_ATYPE_LE_PUBLIC, last_atype); // from the scan
     TEST_ASSERT_EQUAL_UINT8(BT_ATYPE_LE_PUBLIC, p.target_atype);
     pairing_finished(&p, B, 0);
-    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 0));
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 0));
     TEST_ASSERT_EQUAL_UINT8(BT_ATYPE_CLASSIC, last_atype); // not seen: Classic
     pairing_finished(&p, A, 0);
-    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, BT_ATYPE_LE_RANDOM, 0)); // explicit
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, BT_ATYPE_LE_RANDOM, false, 0)); // explicit
     TEST_ASSERT_EQUAL_UINT8(BT_ATYPE_LE_RANDOM, last_atype);
     pairing_finished(&p, A, 0);
-    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_pair(&p, A, BT_ATYPE_COUNT, 0));
+    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_pair(&p, A, BT_ATYPE_COUNT, false, 0));
 }
 
 static void test_accept_incoming_policy(void) {
     TEST_ASSERT_TRUE(pairing_accept_incoming(&p, A, true));
     TEST_ASSERT_FALSE(pairing_accept_incoming(&p, A, false));
-    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 0);
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 0);
     TEST_ASSERT_TRUE(pairing_accept_incoming(&p, A, false)); // device being paired
     TEST_ASSERT_FALSE(pairing_accept_incoming(&p, B, false));
+}
+
+// SECURITY.md SEC-11: new keys only for the target of an open window, so a
+// device spoofing a bonded address can't pair afresh.
+static void test_may_pair_only_the_target(void) {
+    TEST_ASSERT_FALSE(pairing_may_pair(&p, A)); // no window
+    pairing_scan_start(&p, 10, 0);
+    TEST_ASSERT_FALSE(pairing_may_pair(&p, A)); // scanning isn't pairing
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 0);
+    TEST_ASSERT_TRUE(pairing_may_pair(&p, A));
+    TEST_ASSERT_FALSE(pairing_may_pair(&p, B)); // pairing race: another device
+    pairing_finished(&p, A, 0);
+    TEST_ASSERT_FALSE(pairing_may_pair(&p, A)); // window closed on success
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 0);
+    pairing_task(&p, PAIRING_TIMEOUT_MS + 1u);
+    TEST_ASSERT_FALSE(pairing_may_pair(&p, A)); // and on timeout
+}
+
+static void test_legacy_pin_only_when_allowed(void) {
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 0);
+    TEST_ASSERT_FALSE(pairing_may_use_legacy_pin(&p, A));
+    pairing_finished(&p, A, 5);
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, true, 0);
+    TEST_ASSERT_TRUE(pairing_may_use_legacy_pin(&p, A));
+    TEST_ASSERT_FALSE(pairing_may_use_legacy_pin(&p, B));
+    pairing_finished(&p, A, 0);
+    TEST_ASSERT_FALSE(pairing_may_use_legacy_pin(&p, A));
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, false, 0); // the opt-in doesn't carry over
+    TEST_ASSERT_FALSE(pairing_may_use_legacy_pin(&p, A));
+}
+
+static void test_pin_digits(void) {
+    char pin[PAIRING_PIN_DIGITS + 1u];
+    pairing_pin_from_random(42, pin);
+    TEST_ASSERT_EQUAL_STRING("000042", pin);
+    pairing_pin_from_random(0xFFFFFFFFu, pin); // 4294967295 % 1000000
+    TEST_ASSERT_EQUAL_STRING("967295", pin);
+    pairing_pin_from_random(123456789u, pin);
+    TEST_ASSERT_EQUAL_STRING("456789", pin);
 }
 
 // --- button pairing (auto mode) -------------------------------------------------
@@ -286,12 +325,12 @@ static void test_manual_overrides_auto(void) {
     pairing_task(&p, 20);
     TEST_ASSERT_EQUAL(0, connects); // manual scans never pair by themselves
     pairing_auto_start(&p, 30);
-    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, B, BT_ATYPE_CLASSIC, 40));
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, B, BT_ATYPE_CLASSIC, false, 40));
     TEST_ASSERT_FALSE(just_works);
 }
 
 static void test_auto_busy_while_pairing(void) {
-    pairing_pair(&p, A, BT_ATYPE_CLASSIC, 0);
+    pairing_pair(&p, A, BT_ATYPE_CLASSIC, false, 0);
     TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_auto_start(&p, 10));
     TEST_ASSERT_FALSE(just_works);
 }
@@ -310,6 +349,9 @@ int main(void) {
     RUN_TEST(test_le_scan_results);
     RUN_TEST(test_pair_address_type);
     RUN_TEST(test_accept_incoming_policy);
+    RUN_TEST(test_may_pair_only_the_target);
+    RUN_TEST(test_legacy_pin_only_when_allowed);
+    RUN_TEST(test_pin_digits);
     RUN_TEST(test_auto_pairs_first_device_found);
     RUN_TEST(test_auto_skips_le_not_discoverable);
     RUN_TEST(test_auto_nothing_found);

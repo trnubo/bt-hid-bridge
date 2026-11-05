@@ -73,6 +73,13 @@ void classic_layout_report(bt_conn_t *c, const uint8_t *r, uint16_t len);
 void classic_send_layout_leds(bt_conn_t *c, uint8_t leds, uint32_t now_ms);
 void classic_battery_task(bt_conn_t *c, uint32_t now_ms);
 void classic_on_get_report(const uint8_t *packet);
+// bt_security.c: pairing policy, PINs, passkeys (SPEC M10).
+void bt_security_init(void);
+void bt_security_task(void);
+void bt_security_on_io_cap_request(const uint8_t *packet);
+void bt_security_on_pin_request(const uint8_t *packet);
+void bt_security_on_passkey(const uint8_t *packet);
+
 void classic_mm_task(bt_conn_t *c, uint32_t now_ms);
 void classic_on_mm_enable(bt_conn_t *c, uint8_t handshake);
 

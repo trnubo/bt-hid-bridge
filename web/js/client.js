@@ -98,7 +98,7 @@ export class Client {
       const timer = setTimeout(() => {
         if (this.pending && this.pending.seq === seq) this.pending = null;
         reject(new Error(`no response to command 0x${cmd.toString(16)}`));
-      }, this.timeoutMs);
+      }, P.PRESENCE_CMDS.includes(cmd) ? P.PRESENCE_WAIT_MS : this.timeoutMs);
       this.pending = { cmd, seq, resolve, reject, timer };
       const frame = P.encodeFrame({ type: P.TYPE_REQUEST, cmd, seq, payload });
       this.device.sendReport(0, frame).catch((e) => {
@@ -125,7 +125,9 @@ export class Client {
   reboot(bootsel = false) { return this.request(bootsel ? P.CMD.REBOOT_BOOTSEL : P.CMD.REBOOT); }
   scanStart(seconds) { return this.request(P.CMD.SCAN_START, new Uint8Array([seconds])); }
   scanStop() { return this.request(P.CMD.SCAN_STOP); }
-  pair(addr, atype = null) { return this.request(P.CMD.PAIR, P.encodePair(addr, atype)); }
+  pair(addr, atype = null, allowLegacy = false) {
+    return this.request(P.CMD.PAIR, P.encodePair(addr, atype, allowLegacy));
+  }
   forget(addr) { return this.request(P.CMD.FORGET, addr); }
 
   async listDevices() {

@@ -14,7 +14,8 @@ typedef struct {
     proto_st_t (*scan_start)(uint8_t duration_s);
     proto_st_t (*scan_stop)(void);
     // atype: bt_atype_t, or 0xFF = as seen in the last scan (PAIR without it).
-    proto_st_t (*pair)(const uint8_t addr[6], uint8_t atype);
+    // flags: PROTO_PAIR_ALLOW_LEGACY.
+    proto_st_t (*pair)(const uint8_t addr[6], uint8_t atype, uint8_t flags);
     proto_st_t (*forget)(const uint8_t addr[6]); // ff:ff:ff:ff:ff:ff = all
     proto_st_t (*list_device)(uint8_t index, uint8_t *out, size_t *len);
 } cmd_bt_t;

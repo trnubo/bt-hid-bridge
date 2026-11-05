@@ -55,9 +55,13 @@ static proto_st_t do_bt(const cmd_bt_t *bt, const proto_frame_t *req, proto_fram
     case PROTO_CMD_SCAN_STOP:
         return req->len == 0u ? bt->scan_stop() : PROTO_ST_BAD_LENGTH;
     case PROTO_CMD_PAIR:
-        // [addr] (address type as seen in the last scan) or [addr][atype].
-        if (req->len == 6u) return bt->pair(req->payload, 0xFFu);
-        return req->len == 7u ? bt->pair(req->payload, req->payload[6]) : PROTO_ST_BAD_LENGTH;
+        // [addr] (address type as seen in the last scan), [addr][atype] or
+        // [addr][atype][flags].
+        if (req->len == 6u) return bt->pair(req->payload, 0xFFu, 0);
+        if (req->len == 7u) return bt->pair(req->payload, req->payload[6], 0);
+        if (req->len != 8u) return PROTO_ST_BAD_LENGTH;
+        if ((req->payload[7] & ~PROTO_PAIR_ALLOW_LEGACY) != 0u) return PROTO_ST_BAD_VALUE;
+        return bt->pair(req->payload, req->payload[6], req->payload[7]);
     case PROTO_CMD_FORGET:
         return req->len == 6u ? bt->forget(req->payload) : PROTO_ST_BAD_LENGTH;
     case PROTO_CMD_LIST_DEVICES: {

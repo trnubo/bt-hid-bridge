@@ -31,6 +31,9 @@ le_link_t *le_link_by_handle(hci_con_handle_t h);
 le_link_t *le_link_by_hids_cid(uint16_t cid);
 bool le_table_has_room(void);
 void le_fail_pairing(const uint8_t addr[6], uint8_t status);
+uint8_t le_atype_from_btstack(uint8_t btstack_type); // bt_atype_t
+// Security Manager: pairing (only for the pairing target), re-encryption.
+void le_sm_init(void);
 // Starts the HID service client on a secured link (report mode unless
 // setting report_protocol is 0 or report mode already proved unusable).
 void le_start_hids(le_link_t *l);

@@ -96,12 +96,17 @@ function run(V) {
     const b = P.decodeBattery(bytes(v.payload));
     check(`battery ${v.name}`, hex(b.addr) === v.addr && b.level === v.level && b.charging === v.charging);
   }
+  for (const v of V.presence) {
+    const r = P.decodePresence(bytes(v.payload));
+    check(`presence ${v.name}`, r.cmd === v.cmd && r.timeoutS === v.timeout_s);
+  }
   check("device_entry past end", P.decodeDeviceEntry(new Uint8Array([0, 0])).addr === null);
   for (const v of V.bt_requests) {
     const req = bytes(v.request);
     if (v.cmd === P.CMD.PAIR) {
-      const atype = req.length === 7 ? req[6] : null;
-      check(`bt ${v.name}`, hex(P.encodePair(P.parseAddr(P.formatAddr(req.subarray(0, 6))), atype)) === v.request);
+      const atype = req.length >= 7 && req[6] !== P.ATYPE_AS_SCANNED ? req[6] : null;
+      const legacy = req.length === 8 && (req[7] & P.PAIR_ALLOW_LEGACY) !== 0;
+      check(`bt ${v.name}`, hex(P.encodePair(P.parseAddr(P.formatAddr(req.subarray(0, 6))), atype, legacy)) === v.request);
     } else if (v.cmd === P.CMD.FORGET && v.request !== "ffffffffffff") {
       check(`bt ${v.name}`, hex(P.parseAddr(P.formatAddr(req))) === v.request);
     }

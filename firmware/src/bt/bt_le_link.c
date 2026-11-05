@@ -22,7 +22,6 @@
 
 
 le_link_t le_links[LE_LINKS];
-static btstack_packet_callback_registration_t s_sm_cb;
 static bool s_direct_connecting; // pairing: gap_connect to one device
 static bool s_scanning;
 static bool s_slot_free = true; // device table had room at the last refresh
@@ -33,7 +32,7 @@ static bool s_slot_free = true; // device table had room at the last refresh
 
 // --- address types ------------------------------------------------------------
 
-static uint8_t atype_from_btstack(uint8_t t) {
+uint8_t le_atype_from_btstack(uint8_t t) {
     // Resolved identity types (0x02/0x03) map onto the identity's own type.
     return (t == BD_ADDR_TYPE_LE_PUBLIC || t == BD_ADDR_TYPE_LE_PUBLIC_IDENTITY)
                ? (uint8_t)BT_ATYPE_LE_PUBLIC
@@ -166,7 +165,7 @@ void bt_le_scan(bool on) {
 static void on_advertising_report(const uint8_t *packet) {
     bd_addr_t addr;
     gap_event_advertising_report_get_address(packet, addr);
-    uint8_t atype = atype_from_btstack(gap_event_advertising_report_get_address_type(packet));
+    uint8_t atype = le_atype_from_btstack(gap_event_advertising_report_get_address_type(packet));
     bt_adv_t adv;
     memset(&adv, 0, sizeof adv);
     // Merge with what we already know about it (name from an earlier response).
@@ -196,7 +195,7 @@ static void on_le_connection_complete(const uint8_t *packet) {
     bd_addr_t addr;
     gap_subevent_le_connection_complete_get_peer_address(packet, addr);
     uint8_t atype =
-        atype_from_btstack(gap_subevent_le_connection_complete_get_peer_address_type(packet));
+        le_atype_from_btstack(gap_subevent_le_connection_complete_get_peer_address_type(packet));
     bool was_direct = s_direct_connecting;
     s_direct_connecting = false;
     if (status != ERROR_CODE_SUCCESS) {
@@ -292,83 +291,6 @@ void bt_le_hci_event(const uint8_t *packet) {
     }
 }
 
-static void set_identity(le_link_t *l, uint8_t btstack_type, const bd_addr_t id) {
-    memcpy(l->id_addr, id, 6);
-    l->id_atype = atype_from_btstack(btstack_type);
-}
-
-static void sm_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
-    (void)channel;
-    (void)size;
-    if (packet_type != HCI_EVENT_PACKET) return;
-    le_link_t *l;
-    bd_addr_t id;
-    switch (hci_event_packet_get_type(packet)) {
-    case SM_EVENT_JUST_WORKS_REQUEST:
-        LOG_INFO("le: pairing (Just Works)");
-        sm_just_works_confirm(sm_event_just_works_request_get_handle(packet));
-        break;
-    case SM_EVENT_NUMERIC_COMPARISON_REQUEST:
-        // DisplayOnly shouldn't get here; the user can't compare anything.
-        LOG_INFO("le: numeric comparison %06lu accepted",
-                 (unsigned long)sm_event_numeric_comparison_request_get_passkey(packet));
-        sm_numeric_comparison_confirm(sm_event_numeric_comparison_request_get_handle(packet));
-        break;
-    case SM_EVENT_PASSKEY_DISPLAY_NUMBER: {
-        l = le_link_by_handle(sm_event_passkey_display_number_get_handle(packet));
-        if (l == NULL) break;
-        uint32_t passkey = sm_event_passkey_display_number_get_passkey(packet);
-        uint8_t p[PROTO_PAYLOAD_MAX];
-        size_t len = proto_passkey_encode(l->conn_addr, passkey, p);
-        if (bt_ctx.emit != NULL) bt_ctx.emit(PROTO_EVT_PAIRING_PASSKEY, p, len);
-        LOG_INFO("pairing: type %06lu + Enter on %s", (unsigned long)passkey,
-                 bd_addr_to_str(l->conn_addr));
-        break;
-    }
-    case SM_EVENT_IDENTITY_CREATED:
-        l = le_link_by_handle(sm_event_identity_created_get_handle(packet));
-        if (l == NULL) break;
-        sm_event_identity_created_get_identity_address(packet, id);
-        set_identity(l, sm_event_identity_created_get_identity_addr_type(packet), id);
-        break;
-    case SM_EVENT_IDENTITY_RESOLVING_SUCCEEDED:
-        l = le_link_by_handle(sm_event_identity_resolving_succeeded_get_handle(packet));
-        if (l == NULL) break;
-        sm_event_identity_resolving_succeeded_get_identity_address(packet, id);
-        set_identity(l, sm_event_identity_resolving_succeeded_get_identity_addr_type(packet), id);
-        break;
-    case SM_EVENT_PAIRING_COMPLETE: {
-        l = le_link_by_handle(sm_event_pairing_complete_get_handle(packet));
-        if (l == NULL) break;
-        uint8_t st = sm_event_pairing_complete_get_status(packet);
-        if (st != ERROR_CODE_SUCCESS) {
-            LOG_WARN("le: pairing %s failed 0x%02x reason %u", bd_addr_to_str(l->conn_addr), st,
-                     sm_event_pairing_complete_get_reason(packet));
-            le_fail_pairing(l->conn_addr, st);
-            gap_disconnect(l->handle);
-            break;
-        }
-        l->new_pairing = true;
-        le_start_hids(l);
-        break;
-    }
-    case SM_EVENT_REENCRYPTION_COMPLETE: {
-        l = le_link_by_handle(sm_event_reencryption_complete_get_handle(packet));
-        if (l == NULL) break;
-        uint8_t st = sm_event_reencryption_complete_get_status(packet);
-        if (st != ERROR_CODE_SUCCESS) {
-            // Typically the keyboard lost its bond: forget it and pair again.
-            LOG_WARN("le: re-encryption with %s failed 0x%02x", bd_addr_to_str(l->id_addr), st);
-            gap_disconnect(l->handle);
-            break;
-        }
-        le_start_hids(l);
-        break;
-    }
-    default: break;
-    }
-}
-
 void bt_le_hid_task(uint32_t now_ms) {
     if (le_table_has_room() != s_slot_free) bt_le_refresh_reconnect();
     le_hids_task(now_ms);
@@ -389,10 +311,6 @@ void bt_le_init(void) {
     gatt_client_init();
     bt_le_hids_init();
     att_server_init(profile_data, NULL, NULL);
-    // DisplayOnly: keyboards with keys get passkey entry, others Just Works.
-    sm_set_io_capabilities(IO_CAPABILITY_DISPLAY_ONLY);
-    sm_set_authentication_requirements(SM_AUTHREQ_SECURE_CONNECTION | SM_AUTHREQ_BONDING);
-    s_sm_cb.callback = sm_handler;
-    sm_add_event_handler(&s_sm_cb);
+    le_sm_init();
     bt_le_apply_settings();
 }
