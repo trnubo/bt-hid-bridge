@@ -21,6 +21,7 @@ set(BRIDGE_CORE_SOURCES
     ${BRIDGE_CORE_DIR}/leds.c
     ${BRIDGE_CORE_DIR}/log.c
     ${BRIDGE_CORE_DIR}/log_stream.c
+    ${BRIDGE_CORE_DIR}/magic_mouse.c
     ${BRIDGE_CORE_DIR}/loop_stats.c
     ${BRIDGE_CORE_DIR}/pairing.c
     ${BRIDGE_CORE_DIR}/proto.c

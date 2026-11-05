@@ -68,6 +68,7 @@ bridge_test(test_apple_fn)
 bridge_test(test_hid_dev)
 bridge_test(test_button)
 bridge_test(test_battery)
+bridge_test(test_magic_mouse)
 
 
 # Descriptor check: dump report descriptors, decode with hid-decode, diff

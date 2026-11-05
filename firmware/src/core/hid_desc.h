@@ -59,6 +59,9 @@ typedef struct {
     uint8_t caps;
     bool uses_ids;         // reports start with a report ID byte
     uint8_t fields_lost;   // usable fields that didn't fit (diagnostics)
+    // Apple's vendor feature report (ID 0x55, page 0xFF02 usage 0x55): part of
+    // the Magic Mouse 2 fingerprint (core/magic_mouse.h).
+    bool apple_cfg_feature;
     // Keyboard LED output report: LED usage n (1 Num Lock .. 5 Kana) is bit
     // led_offset + n - led_first of a body of led_bytes bytes.
     uint8_t led_service;

@@ -1,5 +1,6 @@
 // libFuzzer harness: report descriptors and report-protocol input (M6), both
-// from the radio. Input: [flags][desc_len u16 LE][descriptor][reports...],
+// from the radio, and Magic Mouse touch records (M9).
+// Input: [flags][desc_len u16 LE][descriptor][reports...],
 // reports as [service][id][len][body]. The decoded state goes through the
 // hub to USB reports, and the LED output report is built.
 #include <stddef.h>
@@ -14,8 +15,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static settings_t settings;
     static hub_t hub;
     static hid_dev_t dev;
+    uint8_t flags = data[0];
     settings_defaults(&settings);
     settings.apple_fn_mode = (uint8_t)(data[0] % 3u);
+    settings.magic_mouse_scroll = (uint8_t)((data[0] >> 1) & 0x3Fu);
+    settings.magic_mouse_middle = (uint8_t)((data[0] >> 6) & 1u);
     hub_init(&hub, &settings, NULL);
     hub_usb_mount(&hub);
     if (data[0] & 0x80u) hub_usb_suspend(&hub, true);
@@ -31,6 +35,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     (void)hid_desc_parse(&dev.layout, 0, data, split);
     (void)hid_desc_parse(&dev.layout, 1, data + split, desc_len - split);
     if (dev.layout.n_fields > HID_FIELDS_MAX) __builtin_trap();
+    dev.mm.active = mm_detect(&dev.layout) || (flags & 0x01u) != 0u;
     data += desc_len;
     size -= desc_len;
 

@@ -4,6 +4,7 @@
 
 #include "core/apple_fn.h"
 #include "core/log.h"
+#include "core/magic_mouse.h"
 
 typedef struct {
     uint8_t id;
@@ -24,6 +25,8 @@ static const setting_desc_t k_settings[] = {
     {SETTING_CLASSIC_RECONNECT, 1, 0, 1, 1},
     {SETTING_REPORT_PROTOCOL, 1, 0, 1, 1},
     {SETTING_APPLE_FN_MODE, 1, 0, APPLE_FN_MODE_MAX, APPLE_FN_MEDIA_FIRST},
+    {SETTING_MAGIC_MOUSE_SCROLL, 1, 0, MM_SPEED_MAX, MM_SPEED_DEFAULT},
+    {SETTING_MAGIC_MOUSE_MIDDLE, 1, 0, 1, 0},
 };
 #define SETTINGS_COUNT (sizeof k_settings / sizeof k_settings[0])
 
@@ -44,6 +47,8 @@ static uint16_t get_value(const settings_t *s, uint8_t id) {
     case SETTING_CLASSIC_RECONNECT: return s->classic_reconnect;
     case SETTING_REPORT_PROTOCOL: return s->report_protocol;
     case SETTING_APPLE_FN_MODE: return s->apple_fn_mode;
+    case SETTING_MAGIC_MOUSE_SCROLL: return s->magic_mouse_scroll;
+    case SETTING_MAGIC_MOUSE_MIDDLE: return s->magic_mouse_middle;
     default: return 0;
     }
 }
@@ -58,6 +63,8 @@ static void put_value(settings_t *s, uint8_t id, uint16_t v) {
     case SETTING_CLASSIC_RECONNECT: s->classic_reconnect = (uint8_t)v; break;
     case SETTING_REPORT_PROTOCOL: s->report_protocol = (uint8_t)v; break;
     case SETTING_APPLE_FN_MODE: s->apple_fn_mode = (uint8_t)v; break;
+    case SETTING_MAGIC_MOUSE_SCROLL: s->magic_mouse_scroll = (uint8_t)v; break;
+    case SETTING_MAGIC_MOUSE_MIDDLE: s->magic_mouse_middle = (uint8_t)v; break;
     default: break;
     }
 }

@@ -38,6 +38,9 @@
 #define DATA_RELATIVE 0x04u
 
 #define COLLECTION_APPLICATION 0x01u
+// Apple's configuration feature report (Magic Keyboard, Magic Mouse 2).
+#define APPLE_CFG_REPORT 0x55u
+#define APPLE_CFG_USAGE 0xFF020055u
 
 typedef struct {
     uint32_t page;
@@ -265,6 +268,9 @@ static void main_data(parser_t *p, uint8_t tag, uint8_t flags) {
     uint64_t total = (uint64_t)p->g.size * p->g.count;
     *bits = total > 0xFFFFFFu ? 0xFFFFFFu : offset + (uint32_t)total;
     if (*bits > 0xFFFFFFu) *bits = 0xFFFFFFu;
+    if (tag == MAIN_FEATURE && p->g.report_id == APPLE_CFG_REPORT && usage_at(p, 0) == APPLE_CFG_USAGE) {
+        p->l->apple_cfg_feature = true;
+    }
     if ((flags & DATA_CONSTANT) != 0u || tag == MAIN_FEATURE) return;
     if (tag == MAIN_OUTPUT) {
         if ((flags & DATA_VARIABLE) != 0u) output_variable(p, offset);

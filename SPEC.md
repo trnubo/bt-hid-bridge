@@ -385,6 +385,7 @@ Each milestone ends with: CI green, `docs/hw-tests/Mx.md` written, human hardwar
 - Parse its touch records (report 0x12: 14-byte header, 8 bytes per touch) in core/ (pure, fuzzed, host tests from recorded reports) and turn finger drags into wheel and AC Pan detents with Linux hid-magicmouse's algorithm (low resolution: the current USB mouse report).
 - Setting for scrolling (off / speed) and optional middle click from the touch position. If the enable fails, the mouse stays point-and-click exactly as in M6.
 - Later (with the Deferred hi-res item in §2): high-resolution wheel via a Resolution Multiplier. Not planned: momentum, swipe/pinch.
+- Built as: core/magic_mouse.c (record parser, Linux's low-resolution scroll with acceleration off, `emulate_3button`), settings 9 `magic_mouse_scroll` (0 off, 1..63, default 48 as preferred on hardware, live) and 10 `magic_mouse_middle` (default off: clicks stay as in M6), protocol v8. The enable is sent 200 ms after the descriptor when either setting is non-zero; a touch-scroll never wakes the host (only button presses do, §5.6).
 - **Acceptance:** vertical and horizontal scrolling with the Magic Mouse feels natural in a browser and a terminal on Linux (human); pointer, clicks, wakeup and stuck-button behaviour unchanged; no dropped reports.
 
 ## 10. Embedded coding rules

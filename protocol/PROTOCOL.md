@@ -1,7 +1,8 @@
 # Config protocol
 
-Version **7**.
+Version **8**.
 
+Changes from 7: settings 9 `magic_mouse_scroll` and 10 `magic_mouse_middle`.
 Changes from 6: the device entry gained battery level and age before the name
 (name moves to offset 17) and flag bit 7 (charging); BATTERY event (0x06).
 Changes from 5: settings 7 `report_protocol` and 8 `apple_fn_mode`; device
@@ -196,6 +197,8 @@ GET_SETTINGS returns every setting in id order.
 | 6 | classic_reconnect | 1 | 0..1 | 1 | page bonded Classic devices that don't reconnect by themselves: after boot or a link loss, 3 s grace, then backoff 1 s doubling to 60 s, for 5 minutes (M5) |
 | 7 | report_protocol | 1 | 0..1 | 1 | 1: use each device's report descriptor (media keys, mice, NKRO), boot protocol only when the descriptor has nothing usable. 0: boot protocol for every device (M5 behaviour, diagnostics). Applies to new connections |
 | 8 | apple_fn_mode | 1 | 0..2 | 1 | Apple keyboards' F-row: 0 F-keys as sent, 1 media keys (Fn+F-key gives the F-key, as on a Mac), 2 F-keys (Fn+F-key gives media). In 1 and 2, Fn+Backspace/Enter/arrows give Delete/Insert/Home/End/Page Up/Page Down |
+| 9 | magic_mouse_scroll | 1 | 0..63 | 48 | Magic Mouse 2 scrolling from finger drags on its surface (M9): 0 off, 1 (slow) .. 63 (fast), one wheel or pan detent per (64 − value) × 7 touch units (Linux hid-magicmouse's `scroll_speed`, whose default is 32; 48 was preferred on hardware). Multitouch mode is switched on when the mouse connects, if this or setting 10 is non-zero then |
+| 10 | magic_mouse_middle | 1 | 0..1 | 0 | Magic Mouse 2: a click with one finger in the middle of the surface is a middle click, at the left or right edge a left or right click (Linux's `emulate_3button`). Needs multitouch mode (see 9) |
 
 Settings are saved to flash (BTstack's TLV store, tag `BRST`) on every
 change and loaded at boot; firmware updates keep them. SET_SETTING errors: UNSUPPORTED for an unknown id, BAD_LENGTH if

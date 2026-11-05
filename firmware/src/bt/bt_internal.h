@@ -73,6 +73,8 @@ void classic_layout_report(bt_conn_t *c, const uint8_t *r, uint16_t len);
 void classic_send_layout_leds(bt_conn_t *c, uint8_t leds, uint32_t now_ms);
 void classic_battery_task(bt_conn_t *c, uint32_t now_ms);
 void classic_on_get_report(const uint8_t *packet);
+void classic_mm_task(bt_conn_t *c, uint32_t now_ms);
+void classic_on_mm_enable(bt_conn_t *c, uint8_t handshake);
 
 // bt_dump.c: BTstack logs and HCI events into our log (debug level).
 void bt_dump_init(void);

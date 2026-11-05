@@ -17,6 +17,8 @@ typedef enum {
     SETTING_CLASSIC_RECONNECT = 6,      // u8 0/1: page bonded Classic devices (M5)
     SETTING_REPORT_PROTOCOL = 7,        // u8 0/1: report protocol with descriptors (M6); 0 = boot only
     SETTING_APPLE_FN_MODE = 8,          // u8 0..2, see core/apple_fn.h (M6)
+    SETTING_MAGIC_MOUSE_SCROLL = 9,     // u8 0 off, 1..63 speed (M9, core/magic_mouse.h)
+    SETTING_MAGIC_MOUSE_MIDDLE = 10,    // u8 0/1: middle click from the finger position (M9)
 } setting_id_t;
 
 typedef struct {
@@ -28,6 +30,8 @@ typedef struct {
     uint8_t classic_reconnect;
     uint8_t report_protocol;
     uint8_t apple_fn_mode;
+    uint8_t magic_mouse_scroll;
+    uint8_t magic_mouse_middle;
 } settings_t;
 
 void settings_defaults(settings_t *s);

@@ -20,6 +20,15 @@ REPORTS = [
     bytes([0, 5, 1, 0x02]),
 ]
 
+# Magic Mouse 2 report 0x12 in multitouch mode: header, two touch records
+# (start, then drag), as core/magic_mouse.h reads them.
+MT_TOUCHES = [bytes([0x10, 0x00, 0x00, 40, 30, 0x54, 0x80, 0x30]),
+              bytes([0x10, 0x00, 0x10, 40, 30, 0x94, 0x80, 0x40])]
+REPORTS += [
+    bytes([0, 0x12, 13 + 8]) + bytes([0x01, 0x05, 0x00, 0xFD, 0xFF]) + bytes(8) + MT_TOUCHES[0],
+    bytes([0, 0x12, 13 + 16]) + bytes([0x00, 0, 0, 0, 0]) + bytes(8) + b"".join(MT_TOUCHES),
+]
+
 
 def main():
     out = Path(sys.argv[1])
@@ -28,7 +37,7 @@ def main():
     for name, body in re.findall(r"static const uint8_t (\w+)\[\] = \{(.*?)\};", text, re.S):
         body = re.sub(r"//[^\n]*", "", body)
         desc = bytes(int(x, 16) for x in re.findall(r"0x[0-9A-Fa-f]+", body))
-        for flags in (0, 2):
+        for flags in (0, 2, 0x60):
             seed = bytes([flags]) + len(desc).to_bytes(2, "little") + desc + b"".join(REPORTS)
             (out / f"seed-{name}-{flags}").write_bytes(seed)
 

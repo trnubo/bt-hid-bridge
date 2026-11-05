@@ -18,6 +18,7 @@
 #include "core/devices.h"
 #include "core/hid_desc.h"
 #include "core/hub.h"
+#include "core/magic_mouse.h"
 
 #define HID_DEV_SNAPS 3u // keyboard / consumer reports tracked per device
 
@@ -41,6 +42,7 @@ typedef struct {
     hid_consumer_snap_t consumer[HID_DEV_SNAPS];
     apple_fn_t fn;
     uint8_t buttons; // last reported mouse buttons (motion reports may not carry them)
+    mm_t mm;         // Magic Mouse 2 touch scrolling (M9); mm.active set by the adapter
     // Battery as the device reports it (HID battery fields here; the BLE
     // Battery Service writes it too). battery_dirty: changed, not yet
     // announced (the adapter emits the BATTERY event and clears it).

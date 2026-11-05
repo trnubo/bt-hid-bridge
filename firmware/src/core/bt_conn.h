@@ -34,6 +34,11 @@ typedef struct {
     bool battery_read_pending; // read the level once (notifications only report changes)
     uint32_t battery_get_ms;   // Classic: GET_REPORT the battery report from then (0 = no)
     bool boot_fallback;    // BLE: report mode was tried and was unusable
+    // Magic Mouse 2 (M9): Feature SET_REPORT switching multitouch on.
+    uint32_t mm_enable_ms;     // send it from then (0 = nothing to send)
+    uint32_t mm_give_up_ms;    // control channel busy until then: skip it
+    uint8_t mm_tries;
+    bool mm_awaiting;          // sent, its handshake not back yet
     hid_dev_t hid;
     uint8_t raw_logged;    // first input reports logged for diagnosis
     // Reconnect latency (M5): first radio contact (connection request or

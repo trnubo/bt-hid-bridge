@@ -9,6 +9,7 @@
 #include "core/bt_report.h"
 #include "core/hid_dev.h"
 #include "core/log.h"
+#include "core/magic_mouse.h"
 
 // BTstack keeps a pointer to an outgoing report until the channel can send.
 #define LED_REPORT_MAX 8u
@@ -48,6 +49,61 @@ void classic_on_get_report(const uint8_t *packet) {
     (void)hid_dev_report(&c->hid, bt_ctx.hub, c->slot, 0, head ? r[0] : 0u, r + head, len - head,
                          bt_now_ms());
     bt_emit_battery(c);
+}
+
+#define MM_ENABLE_DELAY_MS 200u  // after the descriptor (BTstack may still be busy)
+#define MM_RETRY_MS 500u         // Linux retries a refused enable once, 500 ms later
+#define MM_TRIES 2u
+#define MM_BUSY_GIVE_UP_MS 3000u
+
+static void mm_schedule(bt_conn_t *c, uint32_t delay_ms) {
+    c->mm_enable_ms = bt_now_ms() + delay_ms;
+    if (c->mm_enable_ms == 0u) c->mm_enable_ms = 1u;
+    c->mm_give_up_ms = c->mm_enable_ms + MM_BUSY_GIVE_UP_MS;
+}
+
+// Magic Mouse 2: switch it to multitouch mode (its touch records give
+// scrolling). Until then, and if it refuses, it points and clicks as before.
+static void mm_start(bt_conn_t *c) {
+    if (!mm_detect(&c->hid.layout)) return;
+    const settings_t *s = bt_ctx.settings;
+    if (s->magic_mouse_scroll == 0u && s->magic_mouse_middle == 0u) {
+        LOG_INFO("hid: slot %u Magic Mouse 2: scrolling and middle click off", c->slot);
+        return;
+    }
+    c->hid.mm.active = true;
+    mm_schedule(c, MM_ENABLE_DELAY_MS);
+}
+
+void classic_mm_task(bt_conn_t *c, uint32_t now_ms) {
+    if (c->mm_enable_ms == 0u || (int32_t)(now_ms - c->mm_enable_ms) < 0) return;
+    if ((int32_t)(now_ms - c->mm_give_up_ms) > 0) {
+        c->mm_enable_ms = 0;
+        c->hid.mm.active = false;
+        LOG_WARN("hid: slot %u multitouch enable not sent (channel busy)", c->slot);
+        return;
+    }
+    uint8_t st = hid_host_send_set_report(c->cid, HID_REPORT_TYPE_FEATURE, MM_ENABLE_REPORT_ID,
+                                          k_mm_enable, MM_ENABLE_LEN);
+    if (st != ERROR_CODE_SUCCESS) return; // busy: next pass
+    c->mm_enable_ms = 0;
+    c->mm_awaiting = true;
+    c->mm_tries++;
+    LOG_DEBUG("hid: slot %u SET_REPORT(feature 0x%02x) multitouch", c->slot, MM_ENABLE_REPORT_ID);
+}
+
+void classic_on_mm_enable(bt_conn_t *c, uint8_t handshake) {
+    c->mm_awaiting = false;
+    if (handshake == HID_HANDSHAKE_PARAM_TYPE_SUCCESSFUL) {
+        LOG_INFO("hid: slot %u Magic Mouse 2 multitouch on (scroll %u, middle %u)", c->slot,
+                 bt_ctx.settings->magic_mouse_scroll, bt_ctx.settings->magic_mouse_middle);
+    } else if (c->mm_tries < MM_TRIES) {
+        LOG_INFO("hid: slot %u multitouch refused (0x%02x), retrying", c->slot, handshake);
+        mm_schedule(c, MM_RETRY_MS);
+    } else {
+        c->hid.mm.active = false;
+        LOG_INFO("hid: slot %u multitouch refused (0x%02x): point and click only", c->slot, handshake);
+    }
 }
 
 void classic_request_boot(bt_conn_t *c) {
@@ -105,6 +161,7 @@ void classic_on_descriptor(const uint8_t *packet) {
     }
     c->report_mode = true;
     bt_log_layout("hid", c->slot, &c->hid.layout, st);
+    mm_start(c);
     // Devices send their battery report when it changes, or right at connect
     // (Apple: before the descriptor is known, so it was dropped). Ask for it
     // once things settle (BTstack may still be sending SET_PROTOCOL).

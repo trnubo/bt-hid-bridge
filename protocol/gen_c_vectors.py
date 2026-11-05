@@ -54,7 +54,7 @@ def main():
         " uint32_t words[12]; uint8_t devices, bt_state, pairing_state; uint8_t payload[59]; size_t len; }"
         " tv_status_t;",
         "typedef struct { const char *name; uint8_t force_6kro; uint16_t classic_supervision_ms,"
-        " ble_supervision_ms; uint8_t log_level, classic_led_mode, classic_reconnect, report_protocol, apple_fn_mode; uint8_t payload[59]; size_t len; }"
+        " ble_supervision_ms; uint8_t log_level, classic_led_mode, classic_reconnect, report_protocol, apple_fn_mode, magic_mouse_scroll, magic_mouse_middle; uint8_t payload[59]; size_t len; }"
         " tv_settings_t;",
         "typedef struct { const char *name; uint8_t request[59]; size_t request_len; uint8_t status;"
         " uint8_t echo[59]; size_t echo_len; } tv_set_setting_t;",
@@ -107,6 +107,7 @@ def main():
         f"{s['values']['ble_supervision_ms']}, {s['values']['log_level']}, "
         f"{s['values']['classic_led_mode']}, {s['values']['classic_reconnect']}, "
         f"{s['values']['report_protocol']}, {s['values']['apple_fn_mode']}, "
+        f"{s['values']['magic_mouse_scroll']}, {s['values']['magic_mouse_middle']}, "
         f"{bytes_field(s['payload'])}"
         for s in v["settings"]])
     emit_array(out, "tv_set_setting_t", "tv_set_settings", [

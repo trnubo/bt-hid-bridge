@@ -118,7 +118,8 @@ static void test_settings_encode(void) {
         const tv_settings_t *v = &tv_settings[i];
         settings_t s = {v->force_6kro,       v->classic_supervision_ms, v->ble_supervision_ms,
                         v->log_level,        v->classic_led_mode,       v->classic_reconnect,
-                        v->report_protocol,  v->apple_fn_mode};
+                        v->report_protocol,  v->apple_fn_mode,          v->magic_mouse_scroll,
+                        v->magic_mouse_middle};
         uint8_t out[PROTO_PAYLOAD_MAX];
         TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, settings_encode_all(&s, out, sizeof out),
                                          v->name);

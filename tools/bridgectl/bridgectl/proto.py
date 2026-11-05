@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 
-PROTOCOL_VERSION = 7
+PROTOCOL_VERSION = 8
 FRAME_SIZE = 64
 HEADER_SIZE = 5
 PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE
@@ -91,6 +91,8 @@ SETTINGS = [
     SettingDef(6, "classic_reconnect", 1),  # page bonded Classic devices after boot/link loss
     SettingDef(7, "report_protocol", 1),  # 1 use device descriptors (M6); 0 boot protocol only
     SettingDef(8, "apple_fn_mode", 1),  # Apple F-row: 0 F-keys, 1 media first, 2 F-keys first
+    SettingDef(9, "magic_mouse_scroll", 1),  # Magic Mouse 2 scrolling: 0 off, 1 slow .. 63 fast
+    SettingDef(10, "magic_mouse_middle", 1),  # Magic Mouse 2 middle click from finger position
 ]
 SETTINGS_BY_NAME = {s.name: s for s in SETTINGS}
 SETTINGS_BY_ID = {s.id: s for s in SETTINGS}

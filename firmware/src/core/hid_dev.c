@@ -12,6 +12,7 @@ void hid_dev_init(hid_dev_t *d) {
     hid_layout_init(&d->layout);
     apple_fn_init(&d->fn);
     battery_init(&d->battery);
+    mm_init(&d->mm);
 }
 
 // Snapshot for (service, id): the matching one, else a free one, else the
@@ -90,6 +91,21 @@ void hid_dev_battery(hid_dev_t *d, uint8_t level, bool charging, uint32_t now_ms
     if (battery_update(&d->battery, level, charging, now_ms)) d->battery_dirty = true;
 }
 
+// Magic Mouse 2 in multitouch mode: buttons (middle click) and scrolling
+// come from its touch records; X/Y stay as the descriptor decoded them.
+static void magic_mouse(hid_dev_t *d, const hub_t *h, const uint8_t *body, size_t len,
+                        hid_input_t *in) {
+    mm_out_t o;
+    if (!mm_report(&d->mm, body, len, h->settings->magic_mouse_scroll,
+                   h->settings->magic_mouse_middle != 0u, &o)) {
+        return;
+    }
+    in->has_buttons = true;
+    in->buttons = o.buttons;
+    in->wheel = o.wheel;
+    in->pan = o.pan;
+}
+
 hid_dev_result_t hid_dev_report(hid_dev_t *d, hub_t *h, uint8_t slot, uint8_t service,
                                 uint8_t report_id, const uint8_t *body, size_t len,
                                 uint32_t now_ms) {
@@ -134,6 +150,7 @@ hid_dev_result_t hid_dev_report(hid_dev_t *d, hub_t *h, uint8_t slot, uint8_t se
         }
     }
     if (in.parts & HID_IN_MOUSE) {
+        if (d->mm.active && service == 0u && report_id == MM_REPORT_ID) magic_mouse(d, h, body, len, &in);
         out.parts |= HUB_IN_MOUSE;
         if (in.has_buttons) d->buttons = in.buttons;
         out.buttons = d->buttons;

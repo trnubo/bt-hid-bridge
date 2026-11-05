@@ -161,13 +161,16 @@ static void on_report(const uint8_t *packet) {
     bt_note_first_report(c);
 }
 
-
 static void on_set_report_response(const uint8_t *packet) {
     bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, false,
                                   hid_subevent_set_report_response_get_hid_cid(packet));
     if (c == NULL) return;
-    LOG_DEBUG("hid: slot %u SET_REPORT handshake 0x%02x", c->slot,
-              hid_subevent_set_report_response_get_handshake_status(packet));
+    uint8_t hs = hid_subevent_set_report_response_get_handshake_status(packet);
+    LOG_DEBUG("hid: slot %u SET_REPORT handshake 0x%02x", c->slot, hs);
+    if (c->mm_awaiting) {
+        classic_on_mm_enable(c, hs);
+        return;
+    }
     bt_conn_led_done(c);
 }
 
@@ -230,6 +233,7 @@ void bt_classic_hid_task(uint32_t now_ms) {
         bt_conn_t *c = &bt_ctx.conns.conn[i];
         if (!c->used || c->le) continue;
         write_lsto(c);
+        classic_mm_task(c, now_ms);
         classic_battery_task(c, now_ms);
         uint8_t leds;
         if (!bt_conn_led_due(c, now_ms, &leds)) continue;

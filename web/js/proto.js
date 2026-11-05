@@ -3,7 +3,7 @@
 // protocol/PROTOCOL.md. Tested against protocol/test_vectors.json
 // (web/tests/test.html).
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 export const FRAME_SIZE = 64;
 export const HEADER_SIZE = 5;
 export const PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE;
@@ -101,6 +101,10 @@ export const SETTINGS = [
   { id: 8, name: "apple_fn_mode", size: 1, kind: "choice",
     choices: ["off (F-keys as sent)", "media keys first (as on a Mac)", "F-keys first"],
     label: "Apple keyboards' F-row" },
+  { id: 9, name: "magic_mouse_scroll", size: 1, kind: "number", min: 0, max: 63,
+    label: "Magic Mouse scrolling speed (0 off, 1 slow .. 63 fast; on at connect)" },
+  { id: 10, name: "magic_mouse_middle", size: 1, kind: "bool",
+    label: "Magic Mouse middle click (one finger in the middle of the surface)" },
 ];
 export const SETTINGS_BY_NAME = Object.fromEntries(SETTINGS.map((s) => [s.name, s]));
 export const SETTINGS_BY_ID = Object.fromEntries(SETTINGS.map((s) => [s.id, s]));
