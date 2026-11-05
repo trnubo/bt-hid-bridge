@@ -109,7 +109,7 @@ static void fuzz_le_report(const uint8_t *data, size_t size) {
         case BT_LE_BOOT_KEYBOARD:
             hub_keyboard(&hub, (uint8_t)slot, r.kbd.mods, r.kbd.keys, BT_BOOT_KEYS, 0);
             break;
-        case BT_LE_BOOT_MOUSE: hub_mouse(&hub, (uint8_t)slot, r.buttons, r.dx, r.dy, r.wheel, 0); break;
+        case BT_LE_BOOT_MOUSE: hub_mouse(&hub, (uint8_t)slot, r.buttons, r.dx, r.dy, r.wheel, 0, 0); break;
         default: break;
         }
         data += 2 + n;

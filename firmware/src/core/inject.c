@@ -14,11 +14,11 @@ static bool virtual_slot(hub_t *hub, uint8_t slot) {
     return d != NULL && d->kind == DEV_KIND_VIRTUAL;
 }
 
-static proto_st_t op_mouse(hub_t *hub, const uint8_t *p, size_t n) {
+static proto_st_t op_mouse(hub_t *hub, const uint8_t *p, size_t n, uint32_t now_ms) {
     if (n != 9u) return PROTO_ST_BAD_LENGTH;
     int16_t dx = (int16_t)proto_get_u16(p + 3);
     int16_t dy = (int16_t)proto_get_u16(p + 5);
-    hub_mouse(hub, p[1], p[2], dx, dy, (int8_t)p[7], (int8_t)p[8]);
+    hub_mouse(hub, p[1], p[2], dx, dy, (int8_t)p[7], (int8_t)p[8], now_ms);
     return PROTO_ST_OK;
 }
 
@@ -71,7 +71,7 @@ proto_st_t inject_handle(inject_t *inj, hub_t *hub, const uint8_t *req, size_t l
         hub_consumer(hub, slot, proto_get_u16(req + 2), now_ms);
         return PROTO_ST_OK;
     case INJECT_OP_MOUSE:
-        return op_mouse(hub, req, len);
+        return op_mouse(hub, req, len, now_ms);
     case INJECT_OP_DISCONNECT:
         if (len != 2u) return PROTO_ST_BAD_LENGTH;
         hub_disconnect(hub, slot);

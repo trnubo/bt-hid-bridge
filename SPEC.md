@@ -171,8 +171,9 @@ A key held when a device drops must be released on the host, or it auto-repeats 
 
 ### 5.6 Remote wakeup
 
-- When USB is suspended, the host has enabled remote wakeup, and a key report arrives from any device: call `tud_remote_wakeup()`.
-- Drop the waking keypress (do not queue it) so no stray character is typed. Its later release is harmless.
+- When USB is suspended, the host has enabled remote wakeup, and a key, media key or mouse button is newly pressed on any device: call `tud_remote_wakeup()`.
+- Mouse movement, wheel and pan never wake the host (a bumped desk shouldn't), and motion during suspend is discarded.
+- Drop the waking press (do not queue it) so no stray character is typed and nothing is clicked: a key, media key or mouse button pressed during suspend stays masked until it is released. Its later release is harmless.
 - Keep Bluetooth connectable during USB suspend (§6.4).
 - Expose suspend state and "wakeup enabled by host" in the status command.
 

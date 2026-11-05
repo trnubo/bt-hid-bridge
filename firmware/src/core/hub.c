@@ -103,14 +103,18 @@ static void apply_consumer(hub_t *h, device_t *d, uint16_t usage, uint32_t now_m
     if (device_consumer(&h->devices, d, usage, h->usb.suspended)) maybe_wakeup(h, now_ms);
 }
 
-// Mice don't wake the host. While suspended, motion is discarded and only
-// button releases are taken, so nothing clicks on resume.
+// A newly pressed button wakes the host; motion never does (a bumped desk
+// shouldn't). While the host isn't listening, motion is discarded and new
+// presses stay masked until released, so nothing clicks on resume (§5.6).
 static void apply_mouse(hub_t *h, device_t *d, uint8_t buttons, int16_t dx, int16_t dy,
-                        int8_t wheel, int8_t pan) {
+                        int8_t wheel, int8_t pan, uint32_t now_ms) {
+    uint8_t down = (uint8_t)(buttons & (uint8_t)~d->mouse_buttons);
+    d->mouse_buttons_suppressed &= buttons; // a release ends the mask
+    d->mouse_buttons = buttons;
     if (h->usb.suspended || !h->usb.mounted) {
-        d->mouse_buttons &= buttons;
+        d->mouse_buttons_suppressed |= down;
+        if (down != 0u) maybe_wakeup(h, now_ms);
     } else {
-        d->mouse_buttons = buttons;
         router_add_motion(&h->router, dx, dy, wheel, pan);
     }
 }
@@ -133,10 +137,10 @@ bool hub_consumer(hub_t *h, uint8_t id, uint16_t usage, uint32_t now_ms) {
 }
 
 bool hub_mouse(hub_t *h, uint8_t id, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel,
-               int8_t pan) {
+               int8_t pan, uint32_t now_ms) {
     device_t *d = accept(h, id);
     if (d == NULL) return false;
-    apply_mouse(h, d, buttons, dx, dy, wheel, pan);
+    apply_mouse(h, d, buttons, dx, dy, wheel, pan, now_ms);
     remerge(h);
     return true;
 }
@@ -147,7 +151,7 @@ bool hub_input(hub_t *h, uint8_t id, const hub_input_t *in, uint32_t now_ms) {
     if (in->parts & HUB_IN_KEYBOARD) apply_keyboard(h, d, in->mods, in->keys, in->n_keys, now_ms);
     if (in->parts & HUB_IN_CONSUMER) apply_consumer(h, d, in->consumer, now_ms);
     if (in->parts & HUB_IN_MOUSE) {
-        apply_mouse(h, d, in->buttons, in->dx, in->dy, in->wheel, in->pan);
+        apply_mouse(h, d, in->buttons, in->dx, in->dy, in->wheel, in->pan, now_ms);
     }
     remerge(h);
     return true;

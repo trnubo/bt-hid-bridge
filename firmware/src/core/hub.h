@@ -73,7 +73,7 @@ bool hub_keyboard(hub_t *h, uint8_t id, uint8_t mods, const uint8_t *keys, size_
                   uint32_t now_ms);
 bool hub_consumer(hub_t *h, uint8_t id, uint16_t usage, uint32_t now_ms);
 bool hub_mouse(hub_t *h, uint8_t id, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel,
-               int8_t pan);
+               int8_t pan, uint32_t now_ms);
 
 // One device report carrying any of keyboard, consumer and mouse state
 // (report protocol, M6). Counted as one report in.

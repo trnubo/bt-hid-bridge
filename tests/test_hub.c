@@ -114,7 +114,7 @@ static void test_consumer_and_mouse_always_interface_1(void) {
     hub_usb_set_protocol(&h, 0, USB_PROTOCOL_BOOT);
     int id = hub_connect(&h, DEV_KIND_VIRTUAL);
     hub_consumer(&h, (uint8_t)id, 0xE9, 0);
-    hub_mouse(&h, (uint8_t)id, 0, 3, -2, 0, 0);
+    hub_mouse(&h, (uint8_t)id, 0, 3, -2, 0, 0, 0);
     hid_report_t r;
     TEST_ASSERT_FALSE(hub_next_report(&h, 0, &r));
     TEST_ASSERT_TRUE(send(1, &r));
@@ -142,8 +142,8 @@ static void test_send_only_on_change_across_devices(void) {
 
 static void test_mouse_deltas_summed_and_split(void) {
     int a = hub_connect(&h, DEV_KIND_VIRTUAL), b = hub_connect(&h, DEV_KIND_VIRTUAL);
-    hub_mouse(&h, (uint8_t)a, 0, 30000, 1, 1, 0);
-    hub_mouse(&h, (uint8_t)b, 0, 30000, -1, 1, -1);
+    hub_mouse(&h, (uint8_t)a, 0, 30000, 1, 1, 0, 0);
+    hub_mouse(&h, (uint8_t)b, 0, 30000, -1, 1, -1, 0);
     hid_report_t r;
     TEST_ASSERT_TRUE(send(1, &r));
     TEST_ASSERT_EQUAL_INT32(32767, r.dx); // clamped, remainder carried
@@ -159,8 +159,8 @@ static void test_mouse_deltas_summed_and_split(void) {
 
 static void test_mouse_buttons_merged(void) {
     int a = hub_connect(&h, DEV_KIND_VIRTUAL), b = hub_connect(&h, DEV_KIND_VIRTUAL);
-    hub_mouse(&h, (uint8_t)a, 0x01, 0, 0, 0, 0);
-    hub_mouse(&h, (uint8_t)b, 0x02, 0, 0, 0, 0);
+    hub_mouse(&h, (uint8_t)a, 0x01, 0, 0, 0, 0, 0);
+    hub_mouse(&h, (uint8_t)b, 0x02, 0, 0, 0, 0, 0);
     hid_report_t r;
     TEST_ASSERT_TRUE(send(1, &r));
     TEST_ASSERT_EQUAL_HEX8(0x03, r.data[0]);
@@ -169,7 +169,7 @@ static void test_mouse_buttons_merged(void) {
 
 static void test_unknown_device_counts_drop(void) {
     TEST_ASSERT_FALSE(hub_keyboard(&h, 3, 0, NULL, 0, 0));
-    TEST_ASSERT_FALSE(hub_mouse(&h, 9, 0, 0, 0, 0, 0));
+    TEST_ASSERT_FALSE(hub_mouse(&h, 9, 0, 0, 0, 0, 0, 0));
     TEST_ASSERT_EQUAL_UINT32(2, h.counters.reports_dropped);
     TEST_ASSERT_EQUAL_UINT32(0, h.counters.reports_in);
 }
@@ -409,19 +409,60 @@ static void test_wakeup_rate_limited_and_retried(void) {
     TEST_ASSERT_EQUAL_INT(2, wakeup_calls);
 }
 
-static void test_release_and_mouse_do_not_wake(void) {
+static void test_release_and_motion_do_not_wake(void) {
     const uint8_t a[] = {0x04};
     int id = kbd(0, a, 1);
     hub_usb_suspend(&h, true);
     hub_keyboard(&h, (uint8_t)id, 0, NULL, 0, 0);
-    hub_mouse(&h, (uint8_t)id, 0x01, 50, 50, 1, 0);
+    hub_mouse(&h, (uint8_t)id, 0, 50, 50, 1, 1, 0);
     TEST_ASSERT_EQUAL_INT(0, wakeup_calls);
     hub_usb_resume(&h);
     drain();
     hid_report_t r;
-    // Motion during suspend discarded; the button press was ignored.
-    TEST_ASSERT_EQUAL_HEX8(0, devices_get(&h.devices, (uint8_t)id)->mouse_buttons);
+    // Motion during suspend discarded.
     TEST_ASSERT_FALSE(send(1, &r));
+}
+
+// A mouse button wakes the host; the waking press is swallowed until it is
+// released, so nothing clicks on resume (SPEC §5.6).
+static void test_mouse_button_wakes_and_is_dropped(void) {
+    int id = hub_connect(&h, DEV_KIND_VIRTUAL);
+    hub_usb_suspend(&h, true);
+    hub_mouse(&h, (uint8_t)id, 0x01, 5, 5, 0, 0, 0);
+    TEST_ASSERT_EQUAL_INT(1, wakeup_calls);
+    hub_mouse(&h, (uint8_t)id, 0x01, 0, 0, 0, 0, 0); // still held: no second request
+    TEST_ASSERT_EQUAL_INT(1, wakeup_calls);
+    hub_usb_resume(&h);
+    drain();
+    hid_report_t r;
+    // Held across resume, then moved: motion goes out, the button doesn't.
+    hub_mouse(&h, (uint8_t)id, 0x01, 3, 0, 0, 0, 0);
+    TEST_ASSERT_TRUE(send(1, &r));
+    TEST_ASSERT_EQUAL_UINT8(3, r.report_id);
+    TEST_ASSERT_EQUAL_HEX8(0x00, r.data[0]);
+    TEST_ASSERT_EQUAL_HEX8(3, r.data[1]);
+    // Released and pressed again: a real click.
+    hub_mouse(&h, (uint8_t)id, 0x00, 0, 0, 0, 0, 0);
+    hub_mouse(&h, (uint8_t)id, 0x01, 0, 0, 0, 0, 0);
+    TEST_ASSERT_TRUE(send(1, &r));
+    TEST_ASSERT_EQUAL_HEX8(0x01, r.data[0]);
+    TEST_ASSERT_EQUAL_INT(1, wakeup_calls);
+}
+
+// Releasing a button during suspend doesn't wake; a new press does, and is
+// masked after resume.
+static void test_mouse_button_release_during_suspend(void) {
+    int id = hub_connect(&h, DEV_KIND_VIRTUAL);
+    hub_mouse(&h, (uint8_t)id, 0x02, 0, 0, 0, 0, 0); // right button held before suspend
+    drain();
+    hub_usb_suspend(&h, true);
+    hub_mouse(&h, (uint8_t)id, 0x00, 0, 0, 0, 0, 0); // released while suspended: no wake
+    TEST_ASSERT_EQUAL_INT(0, wakeup_calls);
+    hub_mouse(&h, (uint8_t)id, 0x01, 0, 0, 0, 0, 0);
+    TEST_ASSERT_EQUAL_INT(1, wakeup_calls);
+    hub_usb_resume(&h);
+    drain();
+    TEST_ASSERT_EQUAL_HEX8(0x00, h.merged.mouse_buttons);
 }
 
 static void test_consumer_wakes_and_is_dropped(void) {
@@ -469,7 +510,9 @@ int main(void) {
     RUN_TEST(test_wakeup_on_press_and_key_dropped);
     RUN_TEST(test_no_wakeup_when_host_disallowed);
     RUN_TEST(test_wakeup_rate_limited_and_retried);
-    RUN_TEST(test_release_and_mouse_do_not_wake);
+    RUN_TEST(test_release_and_motion_do_not_wake);
+    RUN_TEST(test_mouse_button_wakes_and_is_dropped);
+    RUN_TEST(test_mouse_button_release_during_suspend);
     RUN_TEST(test_consumer_wakes_and_is_dropped);
     RUN_TEST(test_get_report_reflects_state);
     RUN_TEST(test_tap_between_polls_is_not_lost);

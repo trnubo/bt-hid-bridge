@@ -16,7 +16,8 @@ void merge_devices(const devices_t *t, merged_t *out) {
         for (size_t b = 0; b < KB_BITMAP_BYTES; b++) {
             out->keys[b] = (uint8_t)(out->keys[b] | (d->keys[b] & (uint8_t)~d->suppress_keys[b]));
         }
-        out->mouse_buttons = (uint8_t)(out->mouse_buttons | d->mouse_buttons);
+        out->mouse_buttons = (uint8_t)(out->mouse_buttons |
+                                       (d->mouse_buttons & (uint8_t)~d->mouse_buttons_suppressed));
         if (d->consumer != 0 && d->consumer_stamp >= newest) {
             newest = d->consumer_stamp;
             out->consumer = d->consumer;

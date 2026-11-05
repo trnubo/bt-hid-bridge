@@ -133,7 +133,7 @@ static void on_hids_report(const uint8_t *packet) {
         // moved the cursor by itself (docs/hw-tests/M4.md). With
         // report_protocol 0 (diagnostics) boot mouse reports stay ignored.
         if (c->boot_fallback) {
-            hub_mouse(bt_ctx.hub, c->slot, r.buttons, r.dx, r.dy, r.wheel, 0);
+            hub_mouse(bt_ctx.hub, c->slot, r.buttons, r.dx, r.dy, r.wheel, 0, bt_now_ms());
         } else {
             hub_report_ignored(bt_ctx.hub);
         }
