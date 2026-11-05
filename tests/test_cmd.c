@@ -184,6 +184,7 @@ static void test_inject_passes_through(void) {
 
 static uint8_t bt_last_cmd;
 static uint8_t bt_last_arg[6];
+static uint8_t bt_last_atype;
 static proto_st_t bt_scan(uint8_t d) {
     bt_last_cmd = PROTO_CMD_SCAN_START;
     bt_last_arg[0] = d;
@@ -193,9 +194,10 @@ static proto_st_t bt_stop(void) {
     bt_last_cmd = PROTO_CMD_SCAN_STOP;
     return PROTO_ST_OK;
 }
-static proto_st_t bt_pair(const uint8_t a[6]) {
+static proto_st_t bt_pair(const uint8_t a[6], uint8_t atype) {
     bt_last_cmd = PROTO_CMD_PAIR;
     memcpy(bt_last_arg, a, 6);
+    bt_last_atype = atype;
     return PROTO_ST_BUSY;
 }
 static proto_st_t bt_forget(const uint8_t a[6]) {
@@ -227,6 +229,10 @@ static void test_bt_dispatch_and_lengths(void) {
     TEST_ASSERT_EQUAL_UINT8(PROTO_CMD_SCAN_STOP, bt_last_cmd);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BUSY, run(request(PROTO_CMD_PAIR, 3, addr, 6)).status);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(addr, bt_last_arg, 6);
+    TEST_ASSERT_EQUAL_HEX8(0xFF, bt_last_atype); // as seen in the scan
+    const uint8_t addr_le[7] = {1, 2, 3, 4, 5, 6, 2};
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BUSY, run(request(PROTO_CMD_PAIR, 3, addr_le, 7)).status);
+    TEST_ASSERT_EQUAL_HEX8(2, bt_last_atype);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, run(request(PROTO_CMD_FORGET, 4, addr, 6)).status);
     proto_frame_t r = run(request(PROTO_CMD_LIST_DEVICES, 5, d, 1));
     TEST_ASSERT_EQUAL_UINT8(2, r.len);
@@ -235,9 +241,43 @@ static void test_bt_dispatch_and_lengths(void) {
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_SCAN_START, 6, NULL, 0)).status);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_SCAN_STOP, 6, d, 1)).status);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_PAIR, 7, addr, 5)).status);
+    const uint8_t eight[8] = {0};
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_PAIR, 7, eight, 8)).status);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_FORGET, 8, addr, 5)).status);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_LIST_DEVICES, 9, NULL, 0)).status);
     TEST_ASSERT_EQUAL_UINT8(0, bt_last_cmd);
+}
+
+static bool s_stats_reset;
+static void fake_stats(proto_stats_t *st, bool reset) {
+    s_stats_reset = reset;
+    st->window_ms = 1000;
+    st->loops = 50000;
+    st->loop_max_us = 900;
+    st->reports_ignored = 3;
+    st->kbq_max = 2;
+    st->slots = 2;
+    st->slot[0].kind = 2;
+    st->slot[0].reports = 7;
+}
+
+static void test_get_stats(void) {
+    const uint8_t reset = PROTO_STATS_FLAG_RESET, bad = 0x02;
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_UNSUPPORTED, run(request(PROTO_CMD_GET_STATS, 1, NULL, 0)).status);
+    s_env.get_stats = fake_stats;
+    proto_frame_t r = run(request(PROTO_CMD_GET_STATS, 2, NULL, 0));
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, r.status);
+    TEST_ASSERT_FALSE(s_stats_reset);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_STATS_HEADER + 2 * PROTO_STATS_SLOT_SIZE, r.len);
+    TEST_ASSERT_EQUAL_UINT8(2, r.payload[16]);
+    TEST_ASSERT_EQUAL_UINT8(2, r.payload[17]);
+    TEST_ASSERT_EQUAL_UINT8(2, r.payload[18]);
+    TEST_ASSERT_EQUAL_UINT8(7, r.payload[19]);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, run(request(PROTO_CMD_GET_STATS, 3, &reset, 1)).status);
+    TEST_ASSERT_TRUE(s_stats_reset);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_VALUE, run(request(PROTO_CMD_GET_STATS, 4, &bad, 1)).status);
+    const uint8_t two[2] = {0};
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH, run(request(PROTO_CMD_GET_STATS, 5, two, 2)).status);
 }
 
 static void test_non_request_ignored(void) {
@@ -254,6 +294,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_get_info);
     RUN_TEST(test_get_status);
+    RUN_TEST(test_get_stats);
     RUN_TEST(test_payload_on_no_arg_command_rejected);
     RUN_TEST(test_log_subscribe);
     RUN_TEST(test_reboot_and_bootsel);

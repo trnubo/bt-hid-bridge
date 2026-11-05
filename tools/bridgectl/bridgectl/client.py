@@ -63,6 +63,10 @@ class Client:
     def get_status(self) -> proto.Status:
         return proto.decode_status(self.request(proto.CMD_GET_STATUS).payload)
 
+    def get_stats(self, reset: bool = False) -> proto.Stats:
+        flags = bytes([proto.STATS_FLAG_RESET]) if reset else b""
+        return proto.decode_stats(self.request(proto.CMD_GET_STATS, flags).payload)
+
     def get_settings(self) -> dict:
         return proto.decode_settings(self.request(proto.CMD_GET_SETTINGS).payload)
 
@@ -83,8 +87,8 @@ class Client:
     def scan_stop(self) -> None:
         self.request(proto.CMD_SCAN_STOP)
 
-    def pair(self, addr: bytes) -> None:
-        self.request(proto.CMD_PAIR, addr)
+    def pair(self, addr: bytes, atype: int | None = None) -> None:
+        self.request(proto.CMD_PAIR, proto.encode_pair(addr, atype))
 
     def forget(self, addr: bytes) -> None:
         self.request(proto.CMD_FORGET, addr)

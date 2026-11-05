@@ -1,7 +1,12 @@
 # Config protocol
 
-Version **3**.
+Version **4**.
 
+Changes from 3: an address type byte in SCAN_RESULT (after the address) and
+in the device entry (after the address); PAIR takes an optional address type;
+GET_STATS (0x08); `reports_dropped` no longer counts reports the firmware
+ignores (they are in GET_STATS `reports_ignored`) but does count keyboard
+states lost to queue overflow.
 Changes from 2: Bluetooth commands 0x20-0x24 and events 0x02-0x05; Status
 gained `bt_state` and `pairing_state` (57 bytes).
 Changes from 1: INJECT (0x10); Status gained `wakeups`, `boot_protocol_sets`
@@ -70,16 +75,21 @@ On any error the response payload is empty.
 | 0x05 | REBOOT_BOOTSEL | none | none; reboots into the UF2 bootloader |
 | 0x06 | GET_SETTINGS | none | Settings list |
 | 0x07 | SET_SETTING | one Settings entry | the stored entry, echoed |
+| 0x08 | GET_STATS | none, or `[flags u8]`: bit 0 starts a new window after reading | Stats (18 + 5 per slot bytes). BAD_VALUE for unknown flag bits |
 | 0x10 | INJECT | see below; debug builds only | see below |
-| 0x20 | SCAN_START | `[seconds u8]` 1..60 | none; SCAN_RESULT events, then DEVICE_STATE "scan complete". BUSY while pairing or Bluetooth isn't up; BAD_VALUE for 0 or > 60 |
+| 0x20 | SCAN_START | `[seconds u8]` 1..60 | none; Classic inquiry and BLE scan together. SCAN_RESULT events, then DEVICE_STATE "scan complete" after the given time. BUSY while pairing or Bluetooth isn't up; BAD_VALUE for 0 or > 60. Bonded BLE devices can't reconnect while a scan runs |
 | 0x21 | SCAN_STOP | none | none |
-| 0x22 | PAIR | `[addr 6]` | none; DEVICE_STATE pairing, then PAIRING_PASSKEY or PAIRING_PIN if the keyboard needs one, then paired + connected, or failed. One pairing at a time (BUSY); gives up after 60 s |
+| 0x22 | PAIR | `[addr 6]` or `[addr 6][atype]` | none; DEVICE_STATE pairing, then PAIRING_PASSKEY or PAIRING_PIN if the keyboard needs one, then paired + connected, or failed. Without atype: the type seen in the last scan, else Classic. Pairs afresh even if already bonded. One pairing at a time (BUSY); gives up after 60 s. BAD_VALUE for an unknown atype or a device that is connected |
 | 0x23 | FORGET | `[addr 6]`; `ff ff ff ff ff ff` = all | none; disconnects, deletes the link key and record, DEVICE_STATE forgotten. BAD_VALUE if not paired |
 | 0x24 | LIST_DEVICES | `[index u8]` | Device entry for that index, or just `[total][index]` past the end |
 
 Bluetooth commands return UNSUPPORTED when the radio failed to start.
 Addresses are 6 bytes, most significant first (the order they're written in:
-`DC:2C:26:A1:B2:C3` is `dc 2c 26 a1 b2 c3`).
+`DC:2C:26:A1:B2:C3` is `dc 2c 26 a1 b2 c3`). An address type (`atype`) byte
+goes with it where Classic and BLE differ: 0 Classic (BR/EDR), 1 BLE public,
+2 BLE random. A BLE keyboard that advertises with a resolvable private address
+is paired under that address; once paired it is known (DEVICE_STATE
+connected, LIST_DEVICES) by its identity address, which can differ.
 
 Commands with no request payload reject a non-empty one with BAD_LENGTH.
 
@@ -109,7 +119,7 @@ subscribe again.
 | 6 | 4 | uptime, seconds |
 | 10 | 4 | reports_in (device reports accepted, from Bluetooth and INJECT) |
 | 14 | 4 | reports_out (HID input reports sent to the host) |
-| 18 | 4 | reports_dropped (reports for an unknown device; keyboard reports with usages above 0x7F while on the NKRO route, which can't carry them) |
+| 18 | 4 | reports_dropped: input lost. Reports for an unknown device; keyboard reports with usages above 0x7F while on the NKRO route, which can't carry them; keyboard states that overflowed the queue (more than 8 changes between two USB polls) |
 | 22 | 4 | cfg_rx (config output reports received) |
 | 26 | 4 | cfg_tx (config input reports sent) |
 | 30 | 4 | cfg_errors (malformed or overlapping requests) |
@@ -128,8 +138,24 @@ Reset reasons: 0 unknown, 1 power-on, 2 brown-out, 3 run-pin, 4 debugger,
 
 ### Device entry (LIST_DEVICES)
 
-`[total][index][addr 6][class of device u24][flags][slot, 0xFF = none][name...]`;
-flags bit 0 = connected. Name up to 24 bytes.
+`[total][index][addr 6][atype][class u24][flags][slot, 0xFF = none][name...]`;
+class: Classic class of device, or BLE GAP appearance (0 = unknown); flags
+bit 0 = connected. Name up to 24 bytes.
+
+### Stats (GET_STATS)
+
+For benchmarks (M4). The window starts at boot and again after a request with
+flag bit 0.
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | window_ms: length of the window so far |
+| 4 | 4 | loops: main-loop passes in the window |
+| 8 | 4 | loop_max_us: longest pass in the window |
+| 12 | 4 | reports_ignored: device reports not used (other report IDs, malformed); expected with some devices, since boot |
+| 16 | 1 | kbq_max: keyboard state queue high-water mark since boot (8 = it overflowed; see `reports_dropped`) |
+| 17 | 1 | slots: device table size (BRIDGE_MAX_DEVICES, at most 8) |
+| 18 | 5 × slots | per slot: `[kind u8][reports u32]`: kind as INJECT GET (0 free); reports accepted since the device connected |
 
 ### Settings
 
@@ -140,7 +166,7 @@ GET_SETTINGS returns every setting in id order.
 | --- | --- | --- | --- | --- | --- |
 | 1 | force_6kro | 1 | 0..1 | 0 | keyboard reports always on interface 0 (M2) |
 | 2 | classic_supervision_ms | 2 | 500..32000 | 2000 | link supervision timeout for new Classic links |
-| 3 | ble_supervision_ms | 2 | 500..32000 | 2000 | (M4) |
+| 3 | ble_supervision_ms | 2 | 500..32000 | 2000 | supervision timeout requested for new BLE links (the keyboard may later negotiate its own) |
 | 4 | log_level | 1 | 0..4 | 1 | 0 debug, 1 info, 2 warn, 3 error, 4 none. Release builds compile debug out |
 | 5 | classic_led_mode | 1 | 0..4 | 0 | Classic LED output framing: 0 auto (match the keyboard's input reports), 1 interrupt no ID, 2 interrupt ID 1, 3 SET_REPORT no ID, 4 SET_REPORT ID 1. Diagnostics |
 
@@ -177,7 +203,7 @@ isn't a virtual device, or a zero delay.
 | Id | Name | Payload |
 | --- | --- | --- |
 | 0x01 | LOG | `[level u8][flags u8][text, up to 57 bytes]` |
-| 0x02 | SCAN_RESULT | `[addr 6][class of device u24][rssi i8, 127 = unknown][name...]`, name up to 49 bytes UTF-8. Only HID peripherals (major class 0x05); each device once per scan, again if its name arrives later |
+| 0x02 | SCAN_RESULT | `[addr 6][atype][class u24][rssi i8, 127 = unknown][name...]`, name up to 48 bytes UTF-8. Classic: only HID peripherals (major class 0x05), class = class of device. BLE: devices advertising the HID service (0x1812) or a HID appearance, class = appearance (0 = unknown). Each device once per scan, again if its name arrives later (BLE: usually in the scan response) |
 | 0x03 | PAIRING_PASSKEY | `[addr 6][passkey u32]`: the user types it (6 digits, leading zeros) on the keyboard, then Enter |
 | 0x04 | PAIRING_PIN | `[addr 6][pin ascii]`: legacy pairing; the user types the PIN then Enter |
 | 0x05 | DEVICE_STATE | `[addr 6][state][status][slot, 0xFF = none]`. State: 1 pairing, 2 paired, 3 connected, 4 disconnected, 5 failed (status = HCI error code), 6 forgotten, 7 scan complete (addr zero) |

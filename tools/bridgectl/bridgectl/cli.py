@@ -5,7 +5,7 @@ import argparse
 import json
 import sys
 
-from . import bt_cmds, keys, proto
+from . import bt_cmds, keys, proto, stats_cmds
 from .client import Client, DeviceError, TimeoutError_
 from .events import event_stream
 
@@ -98,13 +98,19 @@ def cmd_logs(c: Client, args) -> int:
         c.set_setting("log_level", proto.LOG_LEVELS.index(args.level))
     c.subscribe_logs(True)
     asm = proto.LogAssembler()
-    for frame in event_stream(c):
-        lost_before = asm.lost
-        done = asm.feed(frame)
-        if asm.lost != lost_before:
-            print(f"[{asm.lost - lost_before} log events lost]", flush=True)
-        if done:
-            print(done[1], flush=True)
+    try:
+        for frame in event_stream(c):
+            lost_before = asm.lost
+            done = asm.feed(frame)
+            if asm.lost != lost_before:
+                print(f"[{asm.lost - lost_before} log events lost]", flush=True)
+            if done:
+                print(done[1], flush=True)
+    except Exception as e:
+        if type(e).__name__ != "TransportError":
+            raise
+        print(f"[{e}]", flush=True)  # e.g. the bridge rebooted: not an error
+        return 0
     # The subscription is device-wide: this also stops other `logs` clients.
     try:
         c.subscribe_logs(False)
@@ -186,7 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("info", help="firmware version, board, protocol").set_defaults(fn=cmd_info)
     sub.add_parser("status", help="USB state, LEDs, counters").set_defaults(fn=cmd_status)
     sub.add_parser("settings", help="list settings").set_defaults(fn=cmd_settings)
-    ps = sub.add_parser("set", help="change a setting (RAM only until M3)")
+    ps = sub.add_parser("set", help="change a setting (saved to flash)")
     ps.add_argument("name", choices=list(proto.SETTINGS_BY_NAME))
     ps.add_argument("value", help="number, on/off, or a log level name")
     ps.set_defaults(fn=cmd_set)
@@ -196,6 +202,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("reboot", help="restart the firmware").set_defaults(fn=cmd_reboot)
     sub.add_parser("bootsel", help="restart into the UF2 bootloader").set_defaults(fn=cmd_reboot)
     bt_cmds.add_parsers(sub)
+    stats_cmds.add_parsers(sub)
     _add_inject_parser(sub)
     sub.add_parser("selftest", help="check the keyboard pipeline end to end (debug "
                    "firmware; input is grabbed so it never reaches the desktop)"

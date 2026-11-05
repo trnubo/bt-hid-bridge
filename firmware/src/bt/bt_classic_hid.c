@@ -33,7 +33,7 @@ bool bt_classic_hid_connect(const uint8_t addr[6]) {
 
 void bt_classic_hid_disconnect_addr(const uint8_t addr[6]) {
     bt_conn_t *c = bt_conn_by_addr(&bt_ctx.conns, addr);
-    if (c != NULL) hid_host_disconnect(c->cid);
+    if (c != NULL && !c->le) hid_host_disconnect(c->cid);
 }
 
 static void on_incoming(const uint8_t *packet) {
@@ -49,15 +49,6 @@ static void on_incoming(const uint8_t *packet) {
     }
 }
 
-static void remember_bond(bd_addr_t addr, bool new_pairing) {
-    const pairing_seen_t *seen = pairing_seen(&bt_ctx.pairing, addr);
-    bool known = bonds_find(&bt_ctx.bonds, addr) != NULL;
-    if (known && !new_pairing) return;
-    bonds_upsert(&bt_ctx.bonds, addr, seen != NULL ? seen->cod : 0,
-                 seen != NULL ? seen->name : NULL);
-    bt_save_bonds();
-}
-
 static void on_opened(const uint8_t *packet) {
     bd_addr_t addr;
     hid_subevent_connection_opened_get_bd_addr(packet, addr);
@@ -70,7 +61,7 @@ static void on_opened(const uint8_t *packet) {
         return;
     }
     int slot = hub_connect(bt_ctx.hub, DEV_KIND_CLASSIC);
-    bt_conn_t *c = slot >= 0 ? bt_conn_open(&bt_ctx.conns, cid, addr, (uint8_t)slot) : NULL;
+    bt_conn_t *c = slot >= 0 ? bt_conn_open(&bt_ctx.conns, false, cid, addr, (uint8_t)slot) : NULL;
     if (c == NULL) {
         LOG_ERROR("hid: no free slot for %s", bd_addr_to_str(addr));
         if (slot >= 0) hub_disconnect(bt_ctx.hub, (uint8_t)slot);
@@ -90,14 +81,15 @@ static void on_opened(const uint8_t *packet) {
         LOG_INFO("hid: slot %u peripheral role so far; supervision timeout after role switch",
                  c->slot);
     }
-    remember_bond(addr, target);
+    bt_remember_bond(addr, BT_ATYPE_CLASSIC, addr, target);
     pairing_finished(&bt_ctx.pairing, addr, 0);
     bt_emit_device_state(addr, DEV_STATE_CONNECTED, 0, c->slot);
     LOG_INFO("hid: %s connected, slot %u", bd_addr_to_str(addr), c->slot);
 }
 
 static void on_closed(const uint8_t *packet) {
-    bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, hid_subevent_connection_closed_get_hid_cid(packet));
+    bt_conn_t *c =
+        bt_conn_by_cid(&bt_ctx.conns, false, hid_subevent_connection_closed_get_hid_cid(packet));
     if (c == NULL) return;
     // Releases anything the keyboard held (stuck-key prevention, SPEC §5.4).
     hub_disconnect(bt_ctx.hub, c->slot);
@@ -107,7 +99,7 @@ static void on_closed(const uint8_t *packet) {
 }
 
 static void on_report(const uint8_t *packet) {
-    bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, hid_subevent_report_get_hid_cid(packet));
+    bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, false, hid_subevent_report_get_hid_cid(packet));
     if (c == NULL) return;
     const uint8_t *r = hid_subevent_report_get_report(packet);
     uint16_t len = hid_subevent_report_get_report_len(packet);
@@ -122,7 +114,7 @@ static void on_report(const uint8_t *packet) {
     bt_boot_kbd_t kb;
     if (!bt_boot_kbd_parse(r, len, c->reports_have_id, &kb)) {
         // Not a keyboard report we understand (e.g. another report ID).
-        hub_report_dropped(bt_ctx.hub);
+        hub_report_ignored(bt_ctx.hub);
         return;
     }
     if (kb.had_report_id && !c->reports_have_id) {
@@ -133,7 +125,8 @@ static void on_report(const uint8_t *packet) {
 }
 
 static void on_set_report_response(const uint8_t *packet) {
-    bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, hid_subevent_set_report_response_get_hid_cid(packet));
+    bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, false,
+                                  hid_subevent_set_report_response_get_hid_cid(packet));
     if (c == NULL) return;
     LOG_DEBUG("hid: slot %u SET_REPORT handshake 0x%02x", c->slot,
               hid_subevent_set_report_response_get_handshake_status(packet));
@@ -163,7 +156,7 @@ void bt_classic_hid_init(void) {
 
 void bt_classic_hid_role_change(const uint8_t addr[6], uint8_t role) {
     bt_conn_t *c = bt_conn_by_addr(&bt_ctx.conns, addr);
-    if (c == NULL) return;
+    if (c == NULL || c->le) return;
     LOG_INFO("hid: slot %u role %s", c->slot, role == HCI_ROLE_MASTER ? "central" : "peripheral");
     if (role == HCI_ROLE_MASTER) c->lsto_pending = true;
 }
@@ -171,7 +164,9 @@ void bt_classic_hid_role_change(const uint8_t addr[6], uint8_t role) {
 void bt_classic_hid_reapply_lsto(void) {
     for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
         bt_conn_t *c = &bt_ctx.conns.conn[i];
-        if (c->used && gap_get_role(c->con_handle) == HCI_ROLE_MASTER) c->lsto_pending = true;
+        if (c->used && !c->le && gap_get_role(c->con_handle) == HCI_ROLE_MASTER) {
+            c->lsto_pending = true;
+        }
     }
 }
 
@@ -191,7 +186,8 @@ void bt_set_device_leds(uint8_t slot, uint8_t leds) {
 void bt_classic_hid_task(uint32_t now_ms) {
     for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
         bt_conn_t *c = &bt_ctx.conns.conn[i];
-        if (c->used) write_lsto(c);
+        if (!c->used || c->le) continue;
+        write_lsto(c);
         if (!bt_conn_led_due(c, now_ms, &s_led_tx[i])) continue;
         bt_led_format_t fmt = bt_conn_led_format(c, bt_ctx.settings->classic_led_mode);
         // BTstack's "undefined" ID means none; 0 would be sent as an ID byte.

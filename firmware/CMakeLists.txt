@@ -30,8 +30,10 @@ else()
 endif()
 option(BRIDGE_ENABLE_INJECT "Compile the INJECT config command" ${_inject_default})
 set(BRIDGE_USB_PID "0xFF01" CACHE STRING "USB PID (placeholder until allocated by Raspberry Pi)")
+# Concurrent devices (SPEC §6.1); sizes every per-device pool. 1..8.
+set(BRIDGE_MAX_DEVICES 4 CACHE STRING "Concurrent Bluetooth/virtual devices")
 set(BRIDGE_VERSION_MAJOR 0)
-set(BRIDGE_VERSION_MINOR 3)
+set(BRIDGE_VERSION_MINOR 4)
 set(BRIDGE_VERSION_PATCH 0)
 set(BRIDGE_VERSION "${BRIDGE_VERSION_MAJOR}.${BRIDGE_VERSION_MINOR}.${BRIDGE_VERSION_PATCH}")
 
@@ -55,6 +57,7 @@ set(BRIDGE_SOURCES
     src/app/app_config.c
     src/bt/bt_gap.c
     src/bt/bt_classic_hid.c
+    src/bt/bt_le_hid.c
     src/usb/hid_report_desc.c
     src/usb/usb_descriptors.c
     src/usb/usb_hid.c
@@ -66,6 +69,9 @@ set(BRIDGE_SOURCES
 )
 
 add_executable(bridge ${BRIDGE_SOURCES})
+
+# GATT server database (GAP name only) -> generated bt_gatt_db.h.
+pico_btstack_make_gatt_header(bridge PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src/bt/bt_gatt_db.gatt")
 
 # Strict warnings on our own code only; SDK/vendor sources compiled into the
 # target are left alone.
@@ -85,6 +91,7 @@ target_compile_definitions(bridge PRIVATE
     BRIDGE_VERSION_PATCH=${BRIDGE_VERSION_PATCH}
     BRIDGE_GIT_HASH="${BRIDGE_GIT_HASH}"
     BRIDGE_USB_PID=${BRIDGE_USB_PID}
+    BRIDGE_MAX_DEVICES=${BRIDGE_MAX_DEVICES}
     BRIDGE_ENABLE_RESET_IFACE=$<BOOL:${BRIDGE_ENABLE_RESET_IFACE}>
     BRIDGE_ENABLE_INJECT=$<BOOL:${BRIDGE_ENABLE_INJECT}>
     $<$<CONFIG:Release>:BRIDGE_LOG_COMPILE_MIN=1>

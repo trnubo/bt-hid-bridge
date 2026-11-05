@@ -13,7 +13,8 @@
 typedef struct {
     proto_st_t (*scan_start)(uint8_t duration_s);
     proto_st_t (*scan_stop)(void);
-    proto_st_t (*pair)(const uint8_t addr[6]);
+    // atype: bt_atype_t, or 0xFF = as seen in the last scan (PAIR without it).
+    proto_st_t (*pair)(const uint8_t addr[6], uint8_t atype);
     proto_st_t (*forget)(const uint8_t addr[6]); // ff:ff:ff:ff:ff:ff = all
     proto_st_t (*list_device)(uint8_t index, uint8_t *out, size_t *len);
 } cmd_bt_t;
@@ -21,6 +22,8 @@ typedef struct {
 typedef struct {
     void (*get_info)(proto_info_t *info);
     void (*get_status)(proto_status_t *st);
+    // Fills the stats, then starts a new window if `reset`.
+    void (*get_stats)(proto_stats_t *st, bool reset);
     // Called after the OK response is built; the app reboots once it is sent.
     void (*request_reboot)(bool bootsel);
     void (*set_log_subscribed)(bool on);

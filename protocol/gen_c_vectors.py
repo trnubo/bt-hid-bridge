@@ -61,15 +61,20 @@ def main():
         "typedef struct { const char *name; uint8_t level; bool more; const char *text;"
         " uint8_t payload[59]; size_t len; } tv_log_t;",
         "typedef struct { const char *name; uint8_t request[59]; size_t request_len; uint8_t status; } tv_inject_t;",
-        "typedef struct { const char *name; uint8_t addr[6]; uint32_t cod; int8_t rssi; const char *text;"
+        "typedef struct { const char *name; uint8_t addr[6]; uint8_t atype; uint32_t cod; int8_t rssi;"
+        " const char *text;"
         " uint8_t payload[59]; size_t len; } tv_scan_result_t;",
+        "typedef struct { const char *name; uint32_t window_ms, loops, loop_max_us, reports_ignored;"
+        " uint8_t kbq_max, slots; uint8_t kinds[8]; uint32_t reports[8]; uint8_t payload[59]; size_t len; }"
+        " tv_stats_t;",
         "typedef struct { const char *name; uint8_t addr[6]; uint32_t passkey; uint8_t payload[59]; size_t len; }"
         " tv_passkey_t;",
         "typedef struct { const char *name; uint8_t addr[6]; const char *pin; uint8_t payload[59]; size_t len; }"
         " tv_pin_t;",
         "typedef struct { const char *name; uint8_t addr[6]; uint8_t state, status, slot; uint8_t payload[59];"
         " size_t len; } tv_device_state_t;",
-        "typedef struct { const char *name; uint8_t total, index; uint8_t addr[6]; uint32_t cod; bool connected;"
+        "typedef struct { const char *name; uint8_t total, index; uint8_t addr[6]; uint8_t atype; uint32_t cod;"
+        " bool connected;"
         " uint8_t slot; const char *text; uint8_t payload[59]; size_t len; } tv_device_entry_t;",
         "",
     ]
@@ -107,6 +112,16 @@ def main():
         f"{c_str(entry['text'])}, {bytes_field(entry['payload'])}"
         for entry in v["log"]])
 
+    def stats_row(e):
+        kinds = [sl["kind"] for sl in e["slot"]] or [0]
+        reports = [f"{sl['reports']}u" for sl in e["slot"]] or ["0u"]
+        return (f"{c_str(e['name'])}, {e['window_ms']}u, {e['loops']}u, {e['loop_max_us']}u, "
+                f"{e['reports_ignored']}u, {e['kbq_max']}, {len(e['slot'])}, "
+                f"{{{', '.join(map(str, kinds))}}}, {{{', '.join(reports)}}}, "
+                f"{bytes_field(e['payload'])}")
+
+    emit_array(out, "tv_stats_t", "tv_stats", [stats_row(e) for e in v["stats"]])
+
     emit_array(out, "tv_inject_t", "tv_injects", [
         f"{c_str(i['name'])}, {bytes_field(i['request'])}, {i['status']}"
         for i in v["inject"]])
@@ -115,7 +130,8 @@ def main():
         return c_bytes(h)[0]
 
     emit_array(out, "tv_scan_result_t", "tv_scan_results", [
-        f"{c_str(e['name'])}, {addr(e['addr'])}, {e['cod']}u, {e['rssi']}, {c_str(e['text'])}, "
+        f"{c_str(e['name'])}, {addr(e['addr'])}, {e['atype']}, {e['cod']}u, {e['rssi']}, "
+        f"{c_str(e['text'])}, "
         f"{bytes_field(e['payload'])}" for e in v["scan_result"]])
     emit_array(out, "tv_passkey_t", "tv_passkeys", [
         f"{c_str(e['name'])}, {addr(e['addr'])}, {e['passkey']}u, {bytes_field(e['payload'])}"
@@ -127,7 +143,7 @@ def main():
         f"{c_str(e['name'])}, {addr(e['addr'])}, {e['state']}, {e['status']}, {e['slot']}, "
         f"{bytes_field(e['payload'])}" for e in v["device_state"]])
     emit_array(out, "tv_device_entry_t", "tv_device_entries", [
-        f"{c_str(e['name'])}, {e['total']}, {e['index']}, {addr(e['addr'])}, {e['cod']}u, "
+        f"{c_str(e['name'])}, {e['total']}, {e['index']}, {addr(e['addr'])}, {e['atype']}, {e['cod']}u, "
         f"{'true' if e['connected'] else 'false'}, {e['slot']}, {c_str(e['text'])}, "
         f"{bytes_field(e['payload'])}" for e in v["device_entry"]])
 

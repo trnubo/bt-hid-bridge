@@ -150,6 +150,7 @@ The host sees one keyboard and one mouse regardless of how many Bluetooth device
   - NKRO bitmap = OR of all devices
   - 6KRO = union of pressed keys; if more than 6, send `0x01` (ErrorRollOver) in all six slots
 - Send only when the merged report changes.
+- Never lose a transition: if the keyboard state changes again before the previous state reached the host (a press and release inside one USB poll, e.g. a burst of Bluetooth packets), queue the previous state and send the states in order, one per poll. Queue depth 8; overflow is counted in `reports_dropped`.
 - Mice: forward movement as it arrives (sum deltas if several arrive before a send), OR the buttons, add wheel/pan.
 - Media keys: per-device current usage; send the most recent press, send 0 when all released.
 
@@ -197,13 +198,13 @@ picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
 
 ### 6.1 Stack configuration
 - `ENABLE_CLASSIC` and `ENABLE_BLE` both on.
-- `MAX_NR_HID_HOST_CONNECTIONS`, `MAX_NR_HIDS_CLIENTS`, `MAX_NR_HCI_CONNECTIONS` and the link-key / LE device DB sizes derive from one constant `BRIDGE_MAX_DEVICES` (start at 4).
+- `MAX_NR_HID_HOST_CONNECTIONS`, `MAX_NR_HIDS_CLIENTS`, `MAX_NR_HCI_CONNECTIONS` and the link-key / LE device DB sizes derive from one constant `BRIDGE_MAX_DEVICES` (start at 4; CMake cache variable, 1..8). RAM is not the limit: each device slot costs about 2.3 KB.
 - Bonds persist via BTstack's TLV flash storage. App settings use the same TLV store with app-specific tags.
 
 ### 6.2 Discovery and pairing
 - Pairing is one device at a time, started explicitly by the config interface (`SCAN_START`).
 - Classic: inquiry, filter by Class of Device major class 0x05 (Peripheral).
-- BLE: scan for advertisements with the HID service UUID (0x1812).
+- BLE: scan for advertisements with the HID service UUID (0x1812), or a HID GAP appearance when the UUID list didn't fit; active scanning, since names usually arrive in the scan response. Classic inquiry and the BLE scan run together for the requested time.
 - Report scan results as events to the CLI; the user picks one with `PAIR`.
 - IO capability **DisplayOnly** (Classic SSP and BLE SM), bonding on, Secure Connections allowed:
   - Keyboard KeyboardOnly → passkey entry. Emit a `PAIRING_PASSKEY` event with the 6-digit code for the CLI/web page to display.
@@ -214,13 +215,15 @@ picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
 ### 6.3 HID data
 - Classic: BTstack HID host (see `hid_host_demo.c`). M3 uses boot protocol; M6 adds report protocol with report-descriptor parsing for media keys and devices that refuse boot protocol.
 - Some keyboards accept `SET_PROTOCOL(boot)` but keep sending report-protocol framing (Keychron K10 Pro: keyboard reports as ID 1 with the boot layout, plus other report IDs). Once a connection shows ID-1 framing, only ID 1 is parsed as a keyboard report; other IDs are dropped (counted) until M6, never read as boot reports.
-- BLE: BTstack HIDS client (HID over GATT), report mode with the device's report map.
+- BLE: BTstack HIDS client (HID over GATT). M4 uses boot protocol (boot keyboard reports, LEDs via the boot keyboard output report); M6 adds report mode with the device's report map, for media keys, mice and devices without working boot reports. Vendors rarely test BLE boot mode (desktop OSes use report mode): the Dell Mouse accepts boot protocol but sends a fixed, meaningless boot mouse report, so BLE boot mouse reports are ignored (counted) and report mode should be preferred in M6, with boot as the fallback.
 - All report parsing lives in core/ (pure functions over byte buffers) and is fuzzed.
 
 ### 6.4 Connection management
 - Page scan always on (bridge connectable) so bonded Classic keyboards can reconnect by paging it. Not discoverable except while pairing.
 - Accept incoming HID connections from bonded devices.
 - For bonded devices that do not reconnect on their own, the bridge pages them with backoff.
+- BLE: the bridge is always the central and never advertises. Bonded BLE devices are kept in the controller's filter accept list and the bridge connects whenever one of them advertises. Devices using resolvable private addresses need the controller's address resolution (BTstack `ENABLE_LE_PRIVACY_ADDRESS_RESOLUTION`; used when the controller supports it). This background connect is paused while a pairing scan or pairing connect runs (one outgoing LE connection at a time in BTstack), and while the device table is full (a refused device would advertise again at once: a connect/refuse loop); it resumes when a slot frees.
+- `PAIR` always pairs afresh, deleting any old keys for that address first (a reset keyboard has lost its half).
 - Reconnect latency (keypress on an idle keyboard → key typed) is a key metric, measured in M5.
 
 ## 7. Config protocol (vendor HID interface)
@@ -250,6 +253,7 @@ Initial commands (M1 unless noted):
 | `INJECT` (debug builds only) | Create a virtual device slot and feed it keyboard/mouse/consumer reports, or disconnect it. Uses the same device table as Bluetooth devices |
 | `SCAN_START`, `SCAN_STOP` (M3) | Discovery; results arrive as `SCAN_RESULT` events |
 | `PAIR`, `FORGET`, `LIST_DEVICES` (M3) | Device management |
+| `GET_STATS` (M4) | Benchmark counters: main-loop timing, per-device report counts, ignored reports, keyboard queue high-water mark |
 
 Events: `LOG`, `SCAN_RESULT`, `PAIRING_PASSKEY`, `PAIRING_PIN`, `DEVICE_STATE`.
 

@@ -35,7 +35,8 @@ typedef struct {
     uint16_t consumer_suppressed; // swallowed while suspended, until released
     uint32_t consumer_stamp;
     uint8_t mouse_buttons;
-    uint8_t leds; // lock-key LED state last pushed to the device
+    uint8_t leds;     // lock-key LED state last pushed to the device
+    uint32_t reports; // reports accepted since it connected (GET_STATS)
 } device_t;
 
 typedef struct {

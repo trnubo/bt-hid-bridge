@@ -98,9 +98,9 @@ def test_inject_keyboard_too_many_keys():
 @pytest.mark.parametrize("v", VECTORS["scan_result"], ids=lambda v: v["name"])
 def test_scan_result(v):
     r = proto.decode_scan_result(bytes.fromhex(v["payload"]))
-    assert r.addr.hex() == v["addr"] and r.cod == v["cod"]
+    assert r.addr.hex() == v["addr"] and r.cod == v["cod"] and r.atype == v["atype"]
     assert r.rssi == (None if v["rssi"] == 127 else v["rssi"])
-    assert r.name == v["text"][:49]
+    assert r.name == v["text"][:48]
 
 
 @pytest.mark.parametrize("v", VECTORS["passkey"], ids=lambda v: v["name"])
@@ -124,8 +124,8 @@ def test_device_state(v):
 @pytest.mark.parametrize("v", VECTORS["device_entry"], ids=lambda v: v["name"])
 def test_device_entry(v):
     e = proto.decode_device_entry(bytes.fromhex(v["payload"]))
-    assert (e.total, e.index, e.addr.hex(), e.cod, e.connected, e.name) == (
-        v["total"], v["index"], v["addr"], v["cod"], v["connected"], v["text"])
+    assert (e.total, e.index, e.addr.hex(), e.atype, e.cod, e.connected, e.name) == (
+        v["total"], v["index"], v["addr"], v["atype"], v["cod"], v["connected"], v["text"])
     assert e.slot == (None if v["slot"] == 255 else v["slot"])
 
 
@@ -136,9 +136,37 @@ def test_device_entry_past_end():
 
 @pytest.mark.parametrize("v", VECTORS["bt_requests"], ids=lambda v: v["name"])
 def test_bt_request_payloads(v):
-    if v["cmd"] in (proto.CMD_PAIR, proto.CMD_FORGET) and v["request"] != "ffffffffffff":
-        addr = proto.format_addr(bytes.fromhex(v["request"]))
-        assert proto.parse_addr(addr).hex() == v["request"]
+    req = bytes.fromhex(v["request"])
+    if v["cmd"] == proto.CMD_PAIR:
+        atype = req[6] if len(req) == 7 else None
+        assert proto.encode_pair(proto.parse_addr(proto.format_addr(req[:6])), atype) == req
+    elif v["cmd"] == proto.CMD_FORGET and v["request"] != "ffffffffffff":
+        assert proto.parse_addr(proto.format_addr(req)) == req
+    elif v["cmd"] == proto.CMD_GET_STATS:
+        assert req == bytes([proto.STATS_FLAG_RESET])
+
+
+@pytest.mark.parametrize("v", VECTORS["stats"], ids=lambda v: v["name"])
+def test_stats(v):
+    s = proto.decode_stats(bytes.fromhex(v["payload"]))
+    assert (s.window_ms, s.loops, s.loop_max_us, s.reports_ignored, s.kbq_max) == (
+        v["window_ms"], v["loops"], v["loop_max_us"], v["reports_ignored"], v["kbq_max"])
+    assert s.slots == [(sl["kind"], sl["reports"]) for sl in v["slot"]]
+
+
+def test_stats_truncated():
+    with pytest.raises(proto.DecodeError):
+        proto.decode_stats(bytes(17))
+    with pytest.raises(proto.DecodeError):
+        proto.decode_stats(bytes(17) + b"\x02" + bytes(5))  # says 2 slots, has 1
+
+
+def test_device_kind():
+    assert proto.device_kind(proto.ATYPE_CLASSIC, 0x002540) == "keyboard"
+    assert proto.device_kind(proto.ATYPE_LE_RANDOM, 0x03C1) == "keyboard"
+    assert proto.device_kind(proto.ATYPE_LE_PUBLIC, 0x03C2) == "mouse"
+    assert proto.device_kind(proto.ATYPE_LE_PUBLIC, 0) == "hid"
+    assert proto.device_kind(proto.ATYPE_LE_PUBLIC, 0x00C0) == "other"
 
 
 @pytest.mark.parametrize("text", ["DC:2C:26:A1:B2", "DC:2C:26:A1:B2:C3:00", "DC:2C:26:A1:B2:XX", "x"])

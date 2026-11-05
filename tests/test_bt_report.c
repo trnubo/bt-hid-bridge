@@ -68,6 +68,46 @@ static void test_expect_id_rejects_plain_boot_reports(void) {
     TEST_ASSERT_EQUAL_HEX8(0x02, kb.mods);
 }
 
+static void test_le_boot_keyboard(void) {
+    const uint8_t r[] = {BT_LE_BOOT_KEYBOARD_ID, 0x02, 0x00, 0x04, 0x05, 0, 0, 0, 0};
+    bt_le_boot_t b;
+    TEST_ASSERT_EQUAL(BT_LE_BOOT_KEYBOARD, bt_le_boot_parse(BT_LE_BOOT_KEYBOARD_ID, r, sizeof r, &b));
+    TEST_ASSERT_EQUAL_HEX8(0x02, b.kbd.mods);
+    const uint8_t keys[] = {0x04, 0x05, 0, 0, 0, 0};
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(keys, b.kbd.keys, 6);
+    // Short value: missing keys read as released.
+    const uint8_t short_r[] = {BT_LE_BOOT_KEYBOARD_ID, 0x00, 0x00, 0x1E};
+    TEST_ASSERT_EQUAL(BT_LE_BOOT_KEYBOARD,
+                      bt_le_boot_parse(BT_LE_BOOT_KEYBOARD_ID, short_r, sizeof short_r, &b));
+    TEST_ASSERT_EQUAL_HEX8(0x1E, b.kbd.keys[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x00, b.kbd.keys[1]);
+}
+
+static void test_le_boot_mouse(void) {
+    const uint8_t r[] = {BT_LE_BOOT_MOUSE_ID, 0x01, 0xFE, 0x03};
+    bt_le_boot_t b;
+    TEST_ASSERT_EQUAL(BT_LE_BOOT_MOUSE, bt_le_boot_parse(BT_LE_BOOT_MOUSE_ID, r, sizeof r, &b));
+    TEST_ASSERT_EQUAL_HEX8(0x01, b.buttons);
+    TEST_ASSERT_EQUAL_INT8(-2, b.dx);
+    TEST_ASSERT_EQUAL_INT8(3, b.dy);
+    TEST_ASSERT_EQUAL_INT8(0, b.wheel);
+    const uint8_t w[] = {BT_LE_BOOT_MOUSE_ID, 0, 0, 0, 0xFF, 0x77};
+    TEST_ASSERT_EQUAL(BT_LE_BOOT_MOUSE, bt_le_boot_parse(BT_LE_BOOT_MOUSE_ID, w, sizeof w, &b));
+    TEST_ASSERT_EQUAL_INT8(-1, b.wheel);
+}
+
+static void test_le_boot_rejects(void) {
+    bt_le_boot_t b;
+    const uint8_t kb1[] = {BT_LE_BOOT_KEYBOARD_ID, 0x02};
+    const uint8_t m2[] = {BT_LE_BOOT_MOUSE_ID, 0x01, 0x02};
+    const uint8_t other[] = {7, 0, 0, 0, 0, 0, 0, 0, 0};
+    TEST_ASSERT_EQUAL(BT_LE_BOOT_INVALID, bt_le_boot_parse(BT_LE_BOOT_KEYBOARD_ID, kb1, sizeof kb1, &b));
+    TEST_ASSERT_EQUAL(BT_LE_BOOT_INVALID, bt_le_boot_parse(BT_LE_BOOT_MOUSE_ID, m2, sizeof m2, &b));
+    TEST_ASSERT_EQUAL(BT_LE_BOOT_INVALID, bt_le_boot_parse(7, other, sizeof other, &b));
+    TEST_ASSERT_EQUAL(BT_LE_BOOT_INVALID, bt_le_boot_parse(BT_LE_BOOT_KEYBOARD_ID, other, sizeof other, &b));
+    TEST_ASSERT_EQUAL(BT_LE_BOOT_INVALID, bt_le_boot_parse(BT_LE_BOOT_KEYBOARD_ID, kb1, 0, &b));
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_boot_report);
@@ -76,5 +116,8 @@ int main(void) {
     RUN_TEST(test_rejects);
     RUN_TEST(test_report_id_framing_k10_pro);
     RUN_TEST(test_expect_id_rejects_plain_boot_reports);
+    RUN_TEST(test_le_boot_keyboard);
+    RUN_TEST(test_le_boot_mouse);
+    RUN_TEST(test_le_boot_rejects);
     return UNITY_END();
 }

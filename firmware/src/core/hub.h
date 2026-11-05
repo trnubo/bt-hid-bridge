@@ -17,6 +17,8 @@
 
 // Retry interval while the host stays suspended after a wakeup request.
 #define HUB_WAKEUP_RETRY_MS 1000u
+// Keyboard states waiting for the host (see hub_t.kbq).
+#define HUB_KB_QUEUE 8u
 
 typedef struct {
     leds_push_fn set_device_leds;
@@ -26,10 +28,21 @@ typedef struct {
 typedef struct {
     uint32_t reports_in;      // device reports accepted
     uint32_t reports_out;     // HID input reports sent to the host
-    uint32_t reports_dropped; // unknown device; unparseable; keys > 0x7F on NKRO
-    uint32_t wakeups;         // remote wakeup requests
+    // Input lost: unknown device; keys > 0x7F on NKRO; keyboard state queue
+    // overflow (a press/release the host never saw).
+    uint32_t reports_dropped;
+    // Device reports we don't use (other report IDs, malformed). Expected
+    // with some devices; not a loss.
+    uint32_t reports_ignored;
+    uint32_t wakeups;            // remote wakeup requests
     uint32_t boot_protocol_sets; // SET_PROTOCOL(boot) on interface 0 (BIOS diagnostics)
+    uint8_t kbq_max;             // keyboard queue high-water mark
 } hub_counters_t;
+
+typedef struct {
+    uint8_t mods;
+    uint8_t keys[KB_BITMAP_BYTES];
+} kb_state_t;
 
 typedef struct {
     devices_t devices;
@@ -41,6 +54,14 @@ typedef struct {
     hub_counters_t counters;
     bool wakeup_requested;
     uint32_t wakeup_at_ms;
+    // Reports are state-based, so a press and release arriving between two
+    // USB polls (e.g. a burst of Bluetooth packets) would cancel out and the
+    // host would never see the key. When the keyboard state changes before
+    // the previous state reached the host, the previous state is queued and
+    // sent first, one per poll.
+    kb_state_t kbq[HUB_KB_QUEUE];
+    uint8_t kbq_head, kbq_count;
+    bool kb_latest_sent; // merged keyboard state has reached the host
 } hub_t;
 
 void hub_init(hub_t *h, const settings_t *settings, const hub_io_t *io);
@@ -69,7 +90,7 @@ bool hub_next_report(hub_t *h, uint8_t iface, hid_report_t *out);
 void hub_report_sent(hub_t *h, const hid_report_t *rep);
 uint8_t hub_get_report(const hub_t *h, uint8_t iface, uint8_t report_id, uint8_t *out);
 
-// A device report that couldn't be parsed (counted, never silent).
-void hub_report_dropped(hub_t *h);
+// A device report that couldn't be parsed or isn't used (counted, never silent).
+void hub_report_ignored(hub_t *h);
 
 #endif

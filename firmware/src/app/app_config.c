@@ -8,6 +8,7 @@
 #include "core/hid_reports.h"
 #include "core/inject.h"
 #include "core/log_stream.h"
+#include "core/loop_stats.h"
 #include "core/proto_payload.h"
 #include "pico/time.h"
 #include "platform/reboot.h"
@@ -21,6 +22,10 @@ static hub_t *s_hub;
 static settings_t *s_settings;
 static app_counters_t *s_counters;
 static frame_queue_t s_fq;
+static loop_stats_t s_loop;
+
+_Static_assert(BRIDGE_MAX_DEVICES >= 1 && BRIDGE_MAX_DEVICES <= PROTO_STATS_SLOTS_MAX,
+               "GET_STATS reports up to 8 device slots");
 
 // One request at a time: the host waits for each response.
 static uint8_t s_inbox[PROTO_FRAME_SIZE];
@@ -76,6 +81,26 @@ static void get_status(proto_status_t *st) {
     st->reset_wd_raw = reset_reason_watchdog_raw();
 }
 
+void app_loop_record(uint32_t loop_us) {
+    loop_stats_record(&s_loop, loop_us);
+}
+
+static void get_stats(proto_stats_t *st, bool reset) {
+    uint32_t now = app_now_ms();
+    st->window_ms = loop_stats_window_ms(&s_loop, now);
+    st->loops = s_loop.loops;
+    st->loop_max_us = s_loop.max_us;
+    st->reports_ignored = s_hub->counters.reports_ignored;
+    st->kbq_max = s_hub->counters.kbq_max;
+    st->slots = BRIDGE_MAX_DEVICES;
+    for (uint8_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
+        const device_t *d = devices_get(&s_hub->devices, i);
+        st->slot[i].kind = d != NULL ? (uint8_t)d->kind : 0u;
+        st->slot[i].reports = d != NULL ? d->reports : 0u;
+    }
+    if (reset) loop_stats_reset(&s_loop, now);
+}
+
 static void request_reboot(bool bootsel) {
     s_reboot.pending = true;
     s_reboot.bootsel = bootsel;
@@ -88,7 +113,8 @@ static void setting_changed(uint8_t id) {
     if (id == SETTING_LOG_LEVEL) {
         log_set_level((log_level_t)s_settings->log_level);
     }
-    if (id == SETTING_CLASSIC_SUPERVISION_MS && bt_state() != BT_STATE_OFF) {
+    if ((id == SETTING_CLASSIC_SUPERVISION_MS || id == SETTING_BLE_SUPERVISION_MS) &&
+        bt_state() != BT_STATE_OFF) {
         bt_apply_settings(s_settings);
     }
     app_save_settings();
@@ -106,6 +132,7 @@ static proto_st_t do_inject(const uint8_t *req, size_t len, uint8_t *resp, size_
 static const cmd_env_t k_env = {
     .get_info = get_info,
     .get_status = get_status,
+    .get_stats = get_stats,
     .request_reboot = request_reboot,
     .set_log_subscribed = log_stream_set_enabled,
     .setting_changed = setting_changed,
@@ -124,6 +151,7 @@ void app_config_init(hub_t *hub, settings_t *settings, app_counters_t *counters,
     s_settings = settings;
     s_counters = counters;
     fq_init(&s_fq);
+    loop_stats_reset(&s_loop, app_now_ms());
     s_env = k_env;
     s_env.settings = settings;
     s_env.bt = bt ? &bt_commands : NULL;

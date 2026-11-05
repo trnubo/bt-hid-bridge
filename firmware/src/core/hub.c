@@ -8,11 +8,43 @@ void hub_init(hub_t *h, const settings_t *settings, const hub_io_t *io) {
     usb_state_init(&h->usb);
     router_init(&h->router);
     h->settings = settings;
+    h->kb_latest_sent = true; // nothing pressed, nothing to send
     if (io != NULL) h->io = *io;
 }
 
+static void kbq_clear(hub_t *h) {
+    h->kbq_head = h->kbq_count = 0;
+}
+
+static void kbq_pop(hub_t *h) {
+    h->kbq_head = (uint8_t)((h->kbq_head + 1u) % HUB_KB_QUEUE);
+    h->kbq_count = (uint8_t)(h->kbq_count - 1u);
+}
+
+static bool kb_equal(const merged_t *a, const merged_t *b) {
+    return a->mods == b->mods && memcmp(a->keys, b->keys, KB_BITMAP_BYTES) == 0;
+}
+
 static void remerge(hub_t *h) {
-    merge_devices(&h->devices, &h->merged);
+    merged_t next;
+    merge_devices(&h->devices, &next);
+    if (!kb_equal(&next, &h->merged)) {
+        // Only while the host takes reports: otherwise there's nothing to
+        // keep in order (suspend swallows presses; reset clears everything).
+        if (!h->kb_latest_sent && h->usb.mounted && !h->usb.suspended) {
+            if (h->kbq_count == HUB_KB_QUEUE) {
+                h->counters.reports_dropped++; // this state is lost
+            } else {
+                kb_state_t *q = &h->kbq[(h->kbq_head + h->kbq_count) % HUB_KB_QUEUE];
+                q->mods = h->merged.mods;
+                memcpy(q->keys, h->merged.keys, KB_BITMAP_BYTES);
+                h->kbq_count = (uint8_t)(h->kbq_count + 1u);
+                if (h->kbq_count > h->counters.kbq_max) h->counters.kbq_max = h->kbq_count;
+            }
+        }
+        h->kb_latest_sent = false;
+    }
+    h->merged = next;
 }
 
 // A press while the host is suspended: ask it to wake (if it allowed us to),
@@ -34,6 +66,7 @@ static device_t *accept(hub_t *h, uint8_t id) {
         return NULL;
     }
     h->counters.reports_in++;
+    d->reports++;
     return d;
 }
 
@@ -97,17 +130,20 @@ bool hub_mouse(hub_t *h, uint8_t id, uint8_t buttons, int16_t dx, int16_t dy, in
 void hub_usb_mount(hub_t *h) {
     usb_state_on_mount(&h->usb);
     router_host_reset(&h->router);
+    kbq_clear(h);
     h->wakeup_requested = false;
 }
 
 void hub_usb_unmount(hub_t *h) {
     usb_state_on_unmount(&h->usb);
     router_host_reset(&h->router);
+    kbq_clear(h);
     h->wakeup_requested = false;
 }
 
 void hub_usb_suspend(hub_t *h, bool remote_wakeup_en) {
     usb_state_on_suspend(&h->usb, remote_wakeup_en);
+    kbq_clear(h);
     h->wakeup_requested = false;
 }
 
@@ -119,7 +155,10 @@ void hub_usb_resume(hub_t *h) {
 }
 
 void hub_usb_set_protocol(hub_t *h, uint8_t iface, uint8_t protocol) {
-    if (usb_state_on_set_protocol(&h->usb, iface, protocol) &&
+    bool was_boot = hub_boot_route(h);
+    bool changed = usb_state_on_set_protocol(&h->usb, iface, protocol);
+    if (hub_boot_route(h) != was_boot) kbq_clear(h); // history of the other route
+    if (changed &&
         iface == HID_ITF_KEYBOARD && protocol == USB_PROTOCOL_BOOT) {
         h->counters.boot_protocol_sets++;
     }
@@ -137,18 +176,46 @@ bool hub_boot_route(const hub_t *h) {
            (h->settings != NULL && h->settings->force_6kro);
 }
 
+static uint8_t kb_channel(bool boot_route) {
+    return (uint8_t)(boot_route ? CH_BOOT_KBD : CH_NKRO);
+}
+
 bool hub_next_report(hub_t *h, uint8_t iface, hid_report_t *out) {
     if (!h->usb.mounted || h->usb.suspended) return false;
-    return router_next(&h->router, &h->merged, hub_boot_route(h), iface, out);
+    bool boot = hub_boot_route(h);
+    uint8_t kb_iface = (uint8_t)(boot ? HID_ITF_KEYBOARD : HID_ITF_EXTENDED);
+    for (;;) {
+        // The oldest queued keyboard state goes first; consumer and mouse
+        // always reflect the latest state.
+        merged_t view = h->merged;
+        if (h->kbq_count > 0u) {
+            const kb_state_t *q = &h->kbq[h->kbq_head];
+            view.mods = q->mods;
+            memcpy(view.keys, q->keys, KB_BITMAP_BYTES);
+        }
+        bool due = router_next(&h->router, &view, boot, iface, out);
+        if (h->kbq_count == 0u || iface != kb_iface) return due;
+        if (due && out->channel == kb_channel(boot)) return true;
+        // Queued state that looks the same on the wire (e.g. a key the
+        // route can't carry): nothing to send for it.
+        kbq_pop(h);
+    }
 }
 
 void hub_report_sent(hub_t *h, const hid_report_t *rep) {
     router_sent(&h->router, rep);
     h->counters.reports_out++;
+    if (rep->channel == kb_channel(hub_boot_route(h))) {
+        if (h->kbq_count > 0u) {
+            kbq_pop(h);
+        } else {
+            h->kb_latest_sent = true;
+        }
+    }
 }
 
-void hub_report_dropped(hub_t *h) {
-    h->counters.reports_dropped++;
+void hub_report_ignored(hub_t *h) {
+    h->counters.reports_ignored++;
 }
 
 uint8_t hub_get_report(const hub_t *h, uint8_t iface, uint8_t report_id, uint8_t *out) {

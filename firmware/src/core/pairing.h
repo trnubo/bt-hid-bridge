@@ -8,11 +8,14 @@
 #include <stdint.h>
 
 #include "core/bonds.h"
+#include "core/bt_adv.h"
 #include "core/proto.h"
 
 #define PAIRING_TIMEOUT_MS 60000u
 #define PAIRING_SCAN_MAX_S 60u
 #define PAIRING_SEEN_MAX 16u
+// PAIR without an address type: use the one seen in the last scan, else Classic.
+#define PAIRING_ATYPE_AUTO 0xFFu
 
 typedef enum {
     PAIRING_IDLE = 0,
@@ -32,23 +35,28 @@ typedef enum {
 } dev_state_t;
 
 typedef struct {
-    bool (*start_inquiry)(uint8_t duration_s);
-    void (*stop_inquiry)(void);
+    // Classic inquiry and LE scan together; pairing stops both at the deadline.
+    bool (*start_scan)(uint8_t duration_s);
+    void (*stop_scan)(void);
     void (*set_discoverable)(bool on);
-    bool (*connect)(const uint8_t addr[6]); // start pairing + HID connection
+    bool (*connect)(const uint8_t addr[6], uint8_t atype); // start pairing + HID connection
+    void (*cancel)(const uint8_t addr[6], uint8_t atype);  // gave up (timeout)
     void (*device_state)(const uint8_t addr[6], dev_state_t state, uint8_t status);
 } pairing_io_t;
 
 typedef struct {
     uint8_t addr[6];
-    uint32_t cod;
+    uint8_t atype;  // bt_atype_t
+    uint32_t cod;   // Classic: class of device; LE: appearance (0 = unknown)
     char name[BOND_NAME_MAX + 1u];
 } pairing_seen_t;
 
 typedef struct {
     pairing_state_t state;
     uint8_t target[6];
-    uint32_t deadline_ms;
+    uint8_t target_atype;
+    uint32_t deadline_ms;      // pairing gives up
+    uint32_t scan_deadline_ms; // scan ends
     pairing_seen_t seen[PAIRING_SEEN_MAX];
     uint8_t seen_count;
     pairing_io_t io;
@@ -59,16 +67,22 @@ void pairing_init(pairing_t *p, const pairing_io_t *io);
 // Major class 0x05 (Peripheral): keyboards, mice, combos.
 bool bt_cod_is_hid(uint32_t cod);
 
-proto_st_t pairing_scan_start(pairing_t *p, uint8_t duration_s);
+proto_st_t pairing_scan_start(pairing_t *p, uint8_t duration_s, uint32_t now_ms);
 proto_st_t pairing_scan_stop(pairing_t *p);
-void pairing_inquiry_complete(pairing_t *p);
-// Inquiry result: returns true if it should be reported (HID, not yet seen
-// this scan, or now with a name). Remembers cod/name for pairing.
+// Classic inquiry result: returns true if it should be reported (HID, not
+// yet seen this scan, or now with a name). Remembers cod/name for pairing.
 bool pairing_scan_result(pairing_t *p, const uint8_t addr[6], uint32_t cod, const char *name);
+// LE advertising report or scan response (parsed). Reported like Classic
+// results; a scan response without the HID UUID still adds the name to a
+// device already seen.
+bool pairing_scan_result_le(pairing_t *p, const uint8_t addr[6], uint8_t atype,
+                            const bt_adv_t *adv);
 
-proto_st_t pairing_pair(pairing_t *p, const uint8_t addr[6], uint32_t now_ms);
+// atype: bt_atype_t, or PAIRING_ATYPE_AUTO.
+proto_st_t pairing_pair(pairing_t *p, const uint8_t addr[6], uint8_t atype, uint32_t now_ms);
 // The HID connection to the target opened (status 0) or failed.
 void pairing_finished(pairing_t *p, const uint8_t addr[6], uint8_t status);
+// Ends the scan at its deadline and gives up pairing after PAIRING_TIMEOUT_MS.
 void pairing_task(pairing_t *p, uint32_t now_ms);
 
 bool pairing_is_target(const pairing_t *p, const uint8_t addr[6]);

@@ -6,6 +6,7 @@
 #include "btstack.h"
 #include "core/log.h"
 #include "core/proto_bt.h"
+#include "core/proto_payload.h"
 #include "pico/time.h"
 #include "platform/storage.h"
 
@@ -31,16 +32,51 @@ void bt_emit_device_state(const uint8_t addr[6], uint8_t state, uint8_t status, 
     if (bt_ctx.emit != NULL) bt_ctx.emit(PROTO_EVT_DEVICE_STATE, p, n);
 }
 
-// --- pairing_io_t ---------------------------------------------------------
+static void forget_one(const uint8_t addr[6]);
 
-static bool io_start_inquiry(uint8_t duration_s) {
-    // Inquiry length is in 1.28 s units.
-    uint8_t units = (uint8_t)((duration_s * 100u + 127u) / 128u);
-    return gap_inquiry_start(units) == 0;
+void bt_remember_bond(const uint8_t addr[6], uint8_t atype, const uint8_t seen_addr[6],
+                      bool new_pairing) {
+    const pairing_seen_t *seen = pairing_seen(&bt_ctx.pairing, seen_addr);
+    bool known = bonds_find(&bt_ctx.bonds, addr) != NULL;
+    if (known && !new_pairing) return;
+    const bond_t *victim = bonds_victim(&bt_ctx.bonds, addr);
+    if (victim != NULL) {
+        uint8_t v[6];
+        memcpy(v, victim->addr, 6);
+        LOG_WARN("bonds: full, forgetting the oldest");
+        forget_one(v);
+    }
+    bonds_upsert(&bt_ctx.bonds, addr, atype, seen != NULL ? seen->cod : 0,
+                 seen != NULL ? seen->name : NULL);
+    bt_save_bonds();
 }
 
-static void io_stop_inquiry(void) {
+// --- pairing_io_t ---------------------------------------------------------
+
+static bool io_start_scan(uint8_t duration_s) {
+    // Classic inquiry length is in 1.28 s units; pairing stops both scans at
+    // its own deadline.
+    uint8_t units = (uint8_t)((duration_s * 100u + 127u) / 128u);
+    if (gap_inquiry_start(units) != 0) return false;
+    bt_le_scan(true);
+    return true;
+}
+
+static void io_stop_scan(void) {
     gap_inquiry_stop();
+    bt_le_scan(false);
+}
+
+static bool io_connect(const uint8_t addr[6], uint8_t atype) {
+    return bt_atype_is_le(atype) ? bt_le_connect(addr, atype) : bt_classic_hid_connect(addr);
+}
+
+static void io_cancel(const uint8_t addr[6], uint8_t atype) {
+    if (bt_atype_is_le(atype)) {
+        bt_le_cancel(addr);
+    } else {
+        bt_classic_hid_disconnect_addr(addr);
+    }
 }
 
 static void io_set_discoverable(bool on) {
@@ -52,10 +88,11 @@ static void io_device_state(const uint8_t addr[6], dev_state_t state, uint8_t st
 }
 
 static const pairing_io_t k_pairing_io = {
-    .start_inquiry = io_start_inquiry,
-    .stop_inquiry = io_stop_inquiry,
+    .start_scan = io_start_scan,
+    .stop_scan = io_stop_scan,
     .set_discoverable = io_set_discoverable,
-    .connect = bt_classic_hid_connect,
+    .connect = io_connect,
+    .cancel = io_cancel,
     .device_state = io_device_state,
 };
 
@@ -76,7 +113,7 @@ static void on_inquiry_result(const uint8_t *packet) {
                       ? (int8_t)gap_event_inquiry_result_get_rssi(packet)
                       : PROTO_RSSI_UNKNOWN;
     uint8_t p[PROTO_PAYLOAD_MAX];
-    size_t len = proto_scan_result_encode(addr, cod, rssi, name, p);
+    size_t len = proto_scan_result_encode(addr, BT_ATYPE_CLASSIC, cod, rssi, name, p);
     if (bt_ctx.emit != NULL) bt_ctx.emit(PROTO_EVT_SCAN_RESULT, p, len);
     LOG_INFO("scan: %s cod 0x%06lx %s", bd_addr_to_str(addr), (unsigned long)cod, name);
 }
@@ -109,6 +146,7 @@ static void on_state(const uint8_t *packet) {
         bd_addr_t addr;
         gap_local_bd_addr(addr);
         LOG_INFO("bt working, addr %s", bd_addr_to_str(addr));
+        bt_le_refresh_reconnect(); // wait for bonded LE devices to advertise
     } else if (state == HCI_STATE_OFF && bt_ctx.state == BT_STATE_WORKING) {
         bt_ctx.state = BT_STATE_FAILED;
         LOG_ERROR("bt stack went off");
@@ -119,10 +157,10 @@ static void hci_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
     (void)channel;
     (void)size;
     if (packet_type != HCI_EVENT_PACKET) return;
+    bt_le_hci_event(packet);
     switch (hci_event_packet_get_type(packet)) {
     case BTSTACK_EVENT_STATE: on_state(packet); break;
     case GAP_EVENT_INQUIRY_RESULT: on_inquiry_result(packet); break;
-    case GAP_EVENT_INQUIRY_COMPLETE: pairing_inquiry_complete(&bt_ctx.pairing); break;
     case HCI_EVENT_PIN_CODE_REQUEST: on_pin_request(packet); break;
     case HCI_EVENT_USER_PASSKEY_NOTIFICATION: on_passkey(packet); break;
     case HCI_EVENT_ROLE_CHANGE:
@@ -157,6 +195,7 @@ void bt_apply_settings(const settings_t *settings) {
     bt_ctx.settings = settings;
     gap_set_link_supervision_timeout(bt_lsto_slots()); // links we create as central
     bt_classic_hid_reapply_lsto();                     // links already up
+    bt_le_apply_settings();                            // new LE links
 }
 
 void bt_init(hub_t *hub, const settings_t *settings, bt_event_fn emit) {
@@ -173,6 +212,7 @@ void bt_init(hub_t *hub, const settings_t *settings, bt_event_fn emit) {
     l2cap_init();
     sm_init();
     bt_classic_hid_init();
+    bt_le_init();
 
     gap_set_local_name("BT HID Bridge");
     gap_set_class_of_device(COD_COMPUTER_DESKTOP);
@@ -200,6 +240,7 @@ void bt_init(hub_t *hub, const settings_t *settings, bt_event_fn emit) {
 void bt_task(uint32_t now_ms) {
     pairing_task(&bt_ctx.pairing, now_ms);
     bt_classic_hid_task(now_ms);
+    bt_le_hid_task(now_ms);
 }
 
 bt_state_t bt_state(void) {
@@ -214,26 +255,48 @@ uint8_t bt_pairing_state(void) {
 
 static proto_st_t cmd_scan_start(uint8_t duration_s) {
     if (bt_ctx.state != BT_STATE_WORKING) return PROTO_ST_BUSY;
-    return pairing_scan_start(&bt_ctx.pairing, duration_s);
+    return pairing_scan_start(&bt_ctx.pairing, duration_s, bt_now_ms());
 }
 
 static proto_st_t cmd_scan_stop(void) {
     return pairing_scan_stop(&bt_ctx.pairing);
 }
 
-static proto_st_t cmd_pair(const uint8_t addr[6]) {
+static proto_st_t cmd_pair(const uint8_t addr[6], uint8_t atype) {
     if (bt_ctx.state != BT_STATE_WORKING) return PROTO_ST_BUSY;
     if (bt_conn_by_addr(&bt_ctx.conns, addr) != NULL) return PROTO_ST_BAD_VALUE;
+    proto_st_t st = pairing_pair(&bt_ctx.pairing, addr, atype, bt_now_ms());
+    if (st != PROTO_ST_OK) return st;
+    // PAIR always pairs afresh: a keyboard that was reset has lost its half
+    // of the old keys, and re-encrypting with ours would fail. (The link only
+    // comes up later in the run loop, so this is before any security step.)
+    const bond_t *b = bonds_find(&bt_ctx.bonds, addr);
+    if (b != NULL) {
+        bd_addr_t a;
+        memcpy(a, addr, 6);
+        if (bt_atype_is_le(b->atype)) {
+            gap_delete_bonding(b->atype == BT_ATYPE_LE_PUBLIC ? BD_ADDR_TYPE_LE_PUBLIC
+                                                              : BD_ADDR_TYPE_LE_RANDOM, a);
+        } else {
+            gap_drop_link_key_for_bd_addr(a);
+        }
+    }
     LOG_INFO("pairing with %s", bd_addr_to_str(addr));
-    return pairing_pair(&bt_ctx.pairing, addr, bt_now_ms());
+    return PROTO_ST_OK;
 }
 
 static void forget_one(const uint8_t addr[6]) {
     bd_addr_t a;
     memcpy(a, addr, 6);
-    bt_classic_hid_disconnect_addr(a);
-    gap_drop_link_key_for_bd_addr(a);
+    const bond_t *b = bonds_find(&bt_ctx.bonds, a);
+    if (b != NULL && bt_atype_is_le(b->atype)) {
+        bt_le_forget(a, b->atype);
+    } else {
+        bt_classic_hid_disconnect_addr(a);
+        gap_drop_link_key_for_bd_addr(a);
+    }
     bonds_remove(&bt_ctx.bonds, a);
+    bt_le_refresh_reconnect();
     bt_emit_device_state(a, DEV_STATE_FORGOTTEN, 0, 0xFF);
     LOG_INFO("forgot %s", bd_addr_to_str(a));
 }

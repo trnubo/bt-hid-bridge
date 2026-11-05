@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 FRAME_SIZE = 64
 HEADER_SIZE = 5
 PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE
@@ -20,6 +20,7 @@ CMD_REBOOT = 0x04
 CMD_REBOOT_BOOTSEL = 0x05
 CMD_GET_SETTINGS = 0x06
 CMD_SET_SETTING = 0x07
+CMD_GET_STATS = 0x08
 CMD_INJECT = 0x10
 CMD_SCAN_START = 0x20
 CMD_SCAN_STOP = 0x21
@@ -214,10 +215,42 @@ def format_addr(addr: bytes) -> str:
     return ":".join(f"{b:02X}" for b in addr)
 
 
+# Address types (PROTOCOL.md).
+ATYPE_CLASSIC = 0
+ATYPE_LE_PUBLIC = 1
+ATYPE_LE_RANDOM = 2
+ATYPE_NAMES = {ATYPE_CLASSIC: "classic", ATYPE_LE_PUBLIC: "le-public", ATYPE_LE_RANDOM: "le-random"}
+ATYPE_BY_NAME = {v: k for k, v in ATYPE_NAMES.items()}
+
+
+def atype_name(atype: int) -> str:
+    return ATYPE_NAMES.get(atype, f"type {atype}")
+
+
+def is_le(atype: int) -> bool:
+    return atype in (ATYPE_LE_PUBLIC, ATYPE_LE_RANDOM)
+
+
 def cod_kind(cod: int) -> str:
     if (cod >> 8) & 0x1F != 0x05:
         return "other"
     return {0: "peripheral", 1: "keyboard", 2: "mouse", 3: "keyboard+mouse"}[(cod >> 6) & 3]
+
+
+def appearance_kind(appearance: int) -> str:
+    """GAP appearance (LE) -> kind. Category 0x00F is HID."""
+    if appearance == 0:
+        return "hid"  # advertised the HID service but no appearance
+    if appearance >> 6 != 0x0F:
+        return "other"
+    return {0x3C1: "keyboard", 0x3C2: "mouse", 0x3C3: "joystick", 0x3C4: "gamepad",
+            0x3C5: "tablet", 0x3C6: "card reader", 0x3C7: "pen",
+            0x3C8: "barcode"}.get(appearance, "hid")
+
+
+def device_kind(atype: int, cls: int) -> str:
+    """Class field of SCAN_RESULT / device entry: CoD (Classic) or appearance (LE)."""
+    return appearance_kind(cls) if is_le(atype) else cod_kind(cls)
 
 
 def _u24(p: bytes, off: int) -> int:
@@ -227,17 +260,22 @@ def _u24(p: bytes, off: int) -> int:
 @dataclass
 class ScanResult:
     addr: bytes
-    cod: int
+    atype: int
+    cod: int  # Classic: class of device; LE: appearance
     rssi: int | None
     name: str
 
+    @property
+    def kind(self) -> str:
+        return device_kind(self.atype, self.cod)
+
 
 def decode_scan_result(p: bytes) -> ScanResult:
-    if len(p) < 10:
+    if len(p) < 11:
         raise DecodeError("len", "SCAN_RESULT too short")
-    rssi = struct.unpack_from("b", p, 9)[0]
-    return ScanResult(bytes(p[:6]), _u24(p, 6), None if rssi == RSSI_UNKNOWN else rssi,
-                      p[10:].decode("utf-8", "replace"))
+    rssi = struct.unpack_from("b", p, 10)[0]
+    return ScanResult(bytes(p[:6]), p[6], _u24(p, 7), None if rssi == RSSI_UNKNOWN else rssi,
+                      p[11:].decode("utf-8", "replace"))
 
 
 def decode_passkey(p: bytes) -> tuple:
@@ -275,10 +313,15 @@ class DeviceEntry:
     total: int
     index: int
     addr: bytes | None = None
+    atype: int = ATYPE_CLASSIC
     cod: int = 0
     connected: bool = False
     slot: int | None = None
     name: str = ""
+
+    @property
+    def kind(self) -> str:
+        return device_kind(self.atype, self.cod)
 
 
 def decode_device_entry(p: bytes) -> DeviceEntry:
@@ -286,10 +329,45 @@ def decode_device_entry(p: bytes) -> DeviceEntry:
         raise DecodeError("len", "LIST_DEVICES response too short")
     if len(p) == 2:  # index past the end: just the total
         return DeviceEntry(p[0], p[1])
-    if len(p) < 13:
+    if len(p) < 14:
         raise DecodeError("len", "LIST_DEVICES entry too short")
-    return DeviceEntry(p[0], p[1], bytes(p[2:8]), _u24(p, 8), bool(p[11] & 1),
-                       None if p[12] == 0xFF else p[12], p[13:].decode("utf-8", "replace"))
+    return DeviceEntry(p[0], p[1], bytes(p[2:8]), p[8], _u24(p, 9), bool(p[12] & 1),
+                       None if p[13] == 0xFF else p[13], p[14:].decode("utf-8", "replace"))
+
+
+# GET_STATS
+STATS_FLAG_RESET = 0x01
+DEVICE_KINDS = {0: "free", 1: "virtual", 2: "classic", 3: "ble"}
+
+
+@dataclass
+class Stats:
+    window_ms: int
+    loops: int
+    loop_max_us: int
+    reports_ignored: int
+    kbq_max: int
+    slots: list  # [(kind, reports)]
+
+    @property
+    def loop_avg_us(self) -> float:
+        return self.window_ms * 1000.0 / self.loops if self.loops else 0.0
+
+
+def decode_stats(p: bytes) -> Stats:
+    if len(p) < 18:
+        raise DecodeError("len", "GET_STATS payload too short")
+    window, loops, loop_max, ignored = struct.unpack_from("<4I", p, 0)
+    n = p[17]
+    if len(p) < 18 + 5 * n:
+        raise DecodeError("len", "GET_STATS slots truncated")
+    slots = [(p[18 + 5 * i], struct.unpack_from("<I", p, 19 + 5 * i)[0]) for i in range(n)]
+    return Stats(window, loops, loop_max, ignored, p[16], slots)
+
+
+def encode_pair(addr: bytes, atype: int | None = None) -> bytes:
+    """PAIR payload. Without atype the firmware uses the type seen in the last scan."""
+    return bytes(addr) if atype is None else bytes(addr) + bytes([atype])
 
 
 def inject_connect() -> bytes:

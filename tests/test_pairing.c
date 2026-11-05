@@ -4,7 +4,8 @@
 #include "unity.h"
 
 static pairing_t p;
-static int inquiries, stops, connects;
+static int inquiries, stops, connects, cancels;
+static uint8_t last_atype;
 static bool discoverable, inquiry_ok, connect_ok;
 static uint8_t last_state, last_status;
 static uint8_t last_addr[6];
@@ -25,10 +26,16 @@ static void io_stop(void) {
 static void io_disc(bool on) {
     discoverable = on;
 }
-static bool io_connect(const uint8_t a[6]) {
+static bool io_connect(const uint8_t a[6], uint8_t atype) {
     connects++;
     memcpy(last_addr, a, 6);
+    last_atype = atype;
     return connect_ok;
+}
+static void io_cancel(const uint8_t a[6], uint8_t atype) {
+    (void)a;
+    (void)atype;
+    cancels++;
 }
 static void io_state(const uint8_t a[6], dev_state_t st, uint8_t status) {
     memcpy(last_addr, a, 6);
@@ -37,9 +44,10 @@ static void io_state(const uint8_t a[6], dev_state_t st, uint8_t status) {
 }
 
 void setUp(void) {
-    const pairing_io_t io = {io_inquiry, io_stop, io_disc, io_connect, io_state};
+    const pairing_io_t io = {io_inquiry, io_stop, io_disc, io_connect, io_cancel, io_state};
     pairing_init(&p, &io);
-    inquiries = stops = connects = 0;
+    inquiries = stops = connects = cancels = 0;
+    last_atype = 0xEE;
     discoverable = false;
     inquiry_ok = connect_ok = true;
     last_state = last_status = 0;
@@ -56,25 +64,28 @@ static void test_cod_filter(void) {
 }
 
 static void test_scan_lifecycle(void) {
-    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_scan_start(&p, 10));
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_scan_start(&p, 10, 500));
     TEST_ASSERT_EQUAL(PAIRING_SCANNING, p.state);
     TEST_ASSERT_TRUE(discoverable);
-    pairing_inquiry_complete(&p);
+    pairing_task(&p, 500 + 10000 - 1);
+    TEST_ASSERT_EQUAL(PAIRING_SCANNING, p.state);
+    pairing_task(&p, 500 + 10000); // deadline: Classic inquiry and LE scan stopped
+    TEST_ASSERT_EQUAL_INT(1, stops);
     TEST_ASSERT_EQUAL(PAIRING_IDLE, p.state);
     TEST_ASSERT_FALSE(discoverable);
     TEST_ASSERT_EQUAL_UINT8(DEV_STATE_SCAN_COMPLETE, last_state);
 }
 
 static void test_scan_bad_duration_and_failure(void) {
-    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_scan_start(&p, 0));
-    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_scan_start(&p, PAIRING_SCAN_MAX_S + 1));
+    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_scan_start(&p, 0, 0));
+    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_scan_start(&p, PAIRING_SCAN_MAX_S + 1, 0));
     inquiry_ok = false;
-    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_scan_start(&p, 5));
+    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_scan_start(&p, 5, 0));
     TEST_ASSERT_EQUAL(PAIRING_IDLE, p.state);
 }
 
 static void test_scan_stop(void) {
-    pairing_scan_start(&p, 10);
+    pairing_scan_start(&p, 10, 0);
     TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_scan_stop(&p));
     TEST_ASSERT_EQUAL_INT(1, stops);
     TEST_ASSERT_EQUAL(PAIRING_IDLE, p.state);
@@ -84,19 +95,19 @@ static void test_scan_stop(void) {
 
 static void test_scan_results_filtered_and_deduped(void) {
     TEST_ASSERT_FALSE(pairing_scan_result(&p, A, COD_KEYBOARD, "K2")); // not scanning
-    pairing_scan_start(&p, 10);
+    pairing_scan_start(&p, 10, 0);
     TEST_ASSERT_FALSE(pairing_scan_result(&p, B, COD_PHONE, "Phone"));
     TEST_ASSERT_TRUE(pairing_scan_result(&p, A, COD_KEYBOARD, ""));
     TEST_ASSERT_FALSE(pairing_scan_result(&p, A, COD_KEYBOARD, ""));  // duplicate
     TEST_ASSERT_TRUE(pairing_scan_result(&p, A, COD_KEYBOARD, "K2")); // name arrived
     TEST_ASSERT_FALSE(pairing_scan_result(&p, A, COD_KEYBOARD, "K2"));
     TEST_ASSERT_EQUAL_STRING("K2", pairing_seen(&p, A)->name);
-    pairing_scan_start(&p, 10); // new scan resets the list
+    pairing_scan_start(&p, 10, 0); // new scan resets the list
     TEST_ASSERT_TRUE(pairing_scan_result(&p, A, COD_KEYBOARD, "K2"));
 }
 
 static void test_seen_list_bounded(void) {
-    pairing_scan_start(&p, 10);
+    pairing_scan_start(&p, 10, 0);
     uint8_t a[6] = {0};
     for (uint8_t i = 0; i < PAIRING_SEEN_MAX; i++) {
         a[5] = i;
@@ -107,15 +118,15 @@ static void test_seen_list_bounded(void) {
 }
 
 static void test_pair_success(void) {
-    pairing_scan_start(&p, 10);
-    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, 1000));
+    pairing_scan_start(&p, 10, 0);
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 1000));
     TEST_ASSERT_EQUAL_INT(1, stops); // scan stopped first
     TEST_ASSERT_EQUAL(PAIRING_CONNECTING, p.state);
     TEST_ASSERT_EQUAL_UINT8(DEV_STATE_PAIRING, last_state);
     TEST_ASSERT_TRUE(pairing_is_target(&p, A));
     TEST_ASSERT_FALSE(pairing_is_target(&p, B));
-    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_pair(&p, B, 1000));
-    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_scan_start(&p, 5));
+    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_pair(&p, B, PAIRING_ATYPE_AUTO, 1000));
+    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_scan_start(&p, 5, 0));
     pairing_finished(&p, B, 0); // not the target: ignored
     TEST_ASSERT_EQUAL(PAIRING_CONNECTING, p.state);
     pairing_finished(&p, A, 0);
@@ -125,31 +136,82 @@ static void test_pair_success(void) {
 }
 
 static void test_pair_failure_and_timeout(void) {
-    pairing_pair(&p, A, 0);
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 0);
     pairing_finished(&p, A, 0x05);
     TEST_ASSERT_EQUAL_UINT8(DEV_STATE_FAILED, last_state);
     TEST_ASSERT_EQUAL_UINT8(0x05, last_status);
 
-    pairing_pair(&p, A, 1000);
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 1000);
     pairing_task(&p, 1000 + PAIRING_TIMEOUT_MS - 1);
     TEST_ASSERT_EQUAL(PAIRING_CONNECTING, p.state);
+    TEST_ASSERT_EQUAL_INT(0, cancels);
     pairing_task(&p, 1000 + PAIRING_TIMEOUT_MS);
+    TEST_ASSERT_EQUAL_INT(1, cancels); // outgoing connection aborted
     TEST_ASSERT_EQUAL(PAIRING_IDLE, p.state);
     TEST_ASSERT_EQUAL_UINT8(DEV_STATE_FAILED, last_state);
 }
 
 static void test_pair_rejects(void) {
     const uint8_t zero[6] = {0};
-    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_pair(&p, zero, 0));
+    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_pair(&p, zero, PAIRING_ATYPE_AUTO, 0));
     connect_ok = false;
-    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_pair(&p, A, 0));
+    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 0));
     TEST_ASSERT_EQUAL(PAIRING_IDLE, p.state);
+}
+
+static bt_adv_t adv(bool hid, uint16_t appearance, const char *name) {
+    bt_adv_t a;
+    memset(&a, 0, sizeof a);
+    a.has_hid_uuid = hid;
+    a.has_appearance = appearance != 0;
+    a.appearance = appearance;
+    if (name != NULL) {
+        strcpy(a.name, name);
+        a.has_name = name[0] != '\0';
+    }
+    return a;
+}
+
+static void test_le_scan_results(void) {
+    bt_adv_t kb = adv(true, BT_APPEARANCE_KEYBOARD, NULL);
+    bt_adv_t rsp = adv(false, 0, "MX Keys"); // scan response: name only
+    bt_adv_t watch = adv(false, 0x00C0, "Watch");
+    TEST_ASSERT_FALSE(pairing_scan_result_le(&p, B, BT_ATYPE_LE_RANDOM, &kb)); // not scanning
+    pairing_scan_start(&p, 10, 0);
+    TEST_ASSERT_FALSE(pairing_scan_result_le(&p, A, BT_ATYPE_LE_RANDOM, &watch));
+    TEST_ASSERT_FALSE(pairing_scan_result_le(&p, B, BT_ATYPE_LE_RANDOM, &rsp)); // unknown, no UUID
+    TEST_ASSERT_FALSE(pairing_scan_result_le(&p, B, BT_ATYPE_CLASSIC, &kb));   // not an LE type
+    TEST_ASSERT_TRUE(pairing_scan_result_le(&p, B, BT_ATYPE_LE_RANDOM, &kb));
+    TEST_ASSERT_FALSE(pairing_scan_result_le(&p, B, BT_ATYPE_LE_RANDOM, &kb)); // repeat
+    TEST_ASSERT_TRUE(pairing_scan_result_le(&p, B, BT_ATYPE_LE_RANDOM, &rsp)); // name arrived
+    TEST_ASSERT_FALSE(pairing_scan_result_le(&p, B, BT_ATYPE_LE_RANDOM, &kb));
+    const pairing_seen_t *s = pairing_seen(&p, B);
+    TEST_ASSERT_EQUAL_UINT8(BT_ATYPE_LE_RANDOM, s->atype);
+    TEST_ASSERT_EQUAL_HEX32(BT_APPEARANCE_KEYBOARD, s->cod); // kept when the response has none
+    TEST_ASSERT_EQUAL_STRING("MX Keys", s->name);
+}
+
+static void test_pair_address_type(void) {
+    bt_adv_t kb = adv(true, BT_APPEARANCE_KEYBOARD, "K");
+    pairing_scan_start(&p, 10, 0);
+    pairing_scan_result_le(&p, B, BT_ATYPE_LE_PUBLIC, &kb);
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, B, PAIRING_ATYPE_AUTO, 0));
+    TEST_ASSERT_EQUAL_UINT8(BT_ATYPE_LE_PUBLIC, last_atype); // from the scan
+    TEST_ASSERT_EQUAL_UINT8(BT_ATYPE_LE_PUBLIC, p.target_atype);
+    pairing_finished(&p, B, 0);
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 0));
+    TEST_ASSERT_EQUAL_UINT8(BT_ATYPE_CLASSIC, last_atype); // not seen: Classic
+    pairing_finished(&p, A, 0);
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, A, BT_ATYPE_LE_RANDOM, 0)); // explicit
+    TEST_ASSERT_EQUAL_UINT8(BT_ATYPE_LE_RANDOM, last_atype);
+    pairing_finished(&p, A, 0);
+    TEST_ASSERT_EQUAL(PROTO_ST_BAD_VALUE, pairing_pair(&p, A, BT_ATYPE_COUNT, 0));
 }
 
 static void test_accept_incoming_policy(void) {
     TEST_ASSERT_TRUE(pairing_accept_incoming(&p, A, true));
     TEST_ASSERT_FALSE(pairing_accept_incoming(&p, A, false));
-    pairing_pair(&p, A, 0);
+    pairing_pair(&p, A, PAIRING_ATYPE_AUTO, 0);
     TEST_ASSERT_TRUE(pairing_accept_incoming(&p, A, false)); // device being paired
     TEST_ASSERT_FALSE(pairing_accept_incoming(&p, B, false));
 }
@@ -165,6 +227,8 @@ int main(void) {
     RUN_TEST(test_pair_success);
     RUN_TEST(test_pair_failure_and_timeout);
     RUN_TEST(test_pair_rejects);
+    RUN_TEST(test_le_scan_results);
+    RUN_TEST(test_pair_address_type);
     RUN_TEST(test_accept_incoming_policy);
     return UNITY_END();
 }

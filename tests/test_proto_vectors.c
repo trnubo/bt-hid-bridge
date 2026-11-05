@@ -135,12 +135,33 @@ static void test_log(void) {
     }
 }
 
+static void test_stats(void) {
+    for (size_t i = 0; i < TV_STATS_COUNT; i++) {
+        const tv_stats_t *v = &tv_stats[i];
+        proto_stats_t st = {
+            .window_ms = v->window_ms,
+            .loops = v->loops,
+            .loop_max_us = v->loop_max_us,
+            .reports_ignored = v->reports_ignored,
+            .kbq_max = v->kbq_max,
+            .slots = v->slots,
+        };
+        for (size_t k = 0; k < v->slots; k++) {
+            st.slot[k].kind = v->kinds[k];
+            st.slot[k].reports = v->reports[k];
+        }
+        uint8_t out[PROTO_PAYLOAD_MAX];
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, proto_stats_encode(&st, out), v->name);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+}
+
 static void test_bt_events(void) {
     uint8_t out[PROTO_PAYLOAD_MAX];
     for (size_t i = 0; i < TV_SCAN_RESULTS_COUNT; i++) {
         const tv_scan_result_t *v = &tv_scan_results[i];
         TEST_ASSERT_EQUAL_size_t_MESSAGE(
-            v->len, proto_scan_result_encode(v->addr, v->cod, v->rssi, v->text, out), v->name);
+            v->len, proto_scan_result_encode(v->addr, v->atype, v->cod, v->rssi, v->text, out), v->name);
         TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
     }
     for (size_t i = 0; i < TV_PASSKEYS_COUNT; i++) {
@@ -161,7 +182,7 @@ static void test_bt_events(void) {
     }
     for (size_t i = 0; i < TV_DEVICE_ENTRIES_COUNT; i++) {
         const tv_device_entry_t *v = &tv_device_entries[i];
-        bond_t b = {.cod = v->cod};
+        bond_t b = {.cod = v->cod, .atype = v->atype};
         memcpy(b.addr, v->addr, 6);
         strncpy(b.name, v->text, BOND_NAME_MAX);
         TEST_ASSERT_EQUAL_size_t_MESSAGE(
@@ -183,5 +204,6 @@ int main(void) {
     RUN_TEST(test_settings_defaults_match_vector);
     RUN_TEST(test_log);
     RUN_TEST(test_bt_events);
+    RUN_TEST(test_stats);
     return UNITY_END();
 }

@@ -14,6 +14,18 @@ static proto_st_t do_get_status(const cmd_env_t *env, proto_frame_t *resp) {
     return PROTO_ST_OK;
 }
 
+static proto_st_t do_get_stats(const cmd_env_t *env, const proto_frame_t *req,
+                               proto_frame_t *resp) {
+    if (req->len > 1u) return PROTO_ST_BAD_LENGTH;
+    uint8_t flags = req->len == 1u ? req->payload[0] : 0u;
+    if ((flags & ~PROTO_STATS_FLAG_RESET) != 0u) return PROTO_ST_BAD_VALUE;
+    if (env->get_stats == NULL) return PROTO_ST_UNSUPPORTED;
+    proto_stats_t st = {0};
+    env->get_stats(&st, (flags & PROTO_STATS_FLAG_RESET) != 0u);
+    resp->len = (uint8_t)proto_stats_encode(&st, resp->payload);
+    return PROTO_ST_OK;
+}
+
 static proto_st_t do_log_subscribe(const cmd_env_t *env, const proto_frame_t *req) {
     if (req->len != 1u) return PROTO_ST_BAD_LENGTH;
     if (req->payload[0] > 1u) return PROTO_ST_BAD_VALUE;
@@ -43,7 +55,9 @@ static proto_st_t do_bt(const cmd_bt_t *bt, const proto_frame_t *req, proto_fram
     case PROTO_CMD_SCAN_STOP:
         return req->len == 0u ? bt->scan_stop() : PROTO_ST_BAD_LENGTH;
     case PROTO_CMD_PAIR:
-        return req->len == 6u ? bt->pair(req->payload) : PROTO_ST_BAD_LENGTH;
+        // [addr] (address type as seen in the last scan) or [addr][atype].
+        if (req->len == 6u) return bt->pair(req->payload, 0xFFu);
+        return req->len == 7u ? bt->pair(req->payload, req->payload[6]) : PROTO_ST_BAD_LENGTH;
     case PROTO_CMD_FORGET:
         return req->len == 6u ? bt->forget(req->payload) : PROTO_ST_BAD_LENGTH;
     case PROTO_CMD_LIST_DEVICES: {
@@ -79,6 +93,8 @@ static proto_st_t dispatch(const cmd_env_t *env, const proto_frame_t *req,
         return PROTO_ST_OK;
     case PROTO_CMD_SET_SETTING:
         return do_set_setting(env, req, resp);
+    case PROTO_CMD_GET_STATS:
+        return do_get_stats(env, req, resp);
     case PROTO_CMD_INJECT: {
         if (env->inject == NULL) return PROTO_ST_UNSUPPORTED;
         size_t n = 0;

@@ -100,6 +100,8 @@ tests/desc/check_descriptors.sh tests/build/dump_report_desc .venv/bin/hid-decod
 .venv/bin/bridgectl scan            # keyboards/mice in pairing mode
 .venv/bin/bridgectl pair AA:BB:CC:DD:EE:FF   # shows a passkey to type if needed
 .venv/bin/bridgectl devices         # paired devices; `forget ADDR` / `forget --all`
+.venv/bin/bridgectl stats           # main-loop timing, reports per device (`--reset`)
+.venv/bin/bridgectl bench           # 30 s measurement while you type on every device
 .venv/bin/bridgectl reboot          # or: bridgectl bootsel
 ```
 

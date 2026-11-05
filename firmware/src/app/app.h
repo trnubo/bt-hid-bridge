@@ -19,6 +19,8 @@ void app_task(void);
 void app_log_sink(log_level_t level, const char *line, size_t len);
 
 uint32_t app_now_ms(void);
+// Duration of one main-loop pass (GET_STATS).
+void app_loop_record(uint32_t loop_us);
 void app_save_settings(void);
 
 // Hooks for the USB adapter (usb/usb_hid.c).

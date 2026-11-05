@@ -19,7 +19,8 @@ def cmd_scan(c, args) -> int:
         if frame.cmd == proto.EVT_SCAN_RESULT:
             r = proto.decode_scan_result(frame.payload)
             rssi = f"{r.rssi:4d} dBm" if r.rssi is not None else "   ? dBm"
-            print(f"{proto.format_addr(r.addr)}  {rssi}  {proto.cod_kind(r.cod):<14} "
+            bus = "BLE" if proto.is_le(r.atype) else "BR/EDR"
+            print(f"{proto.format_addr(r.addr)}  {rssi}  {bus:<6} {r.kind:<14} "
                   f"{r.name or '(no name)'}", flush=True)
             found += 1
         elif frame.cmd == proto.EVT_DEVICE_STATE:
@@ -53,10 +54,20 @@ def _pair_event(frame, addr: bytes):
 
 def cmd_pair(c, args) -> int:
     addr = proto.parse_addr(args.address)
-    c.pair(addr)
+    atype = proto.ATYPE_BY_NAME[args.type] if args.type else None
+    c.pair(addr, atype)
     print(f"Pairing with {proto.format_addr(addr)} (keyboard must be in pairing mode)...")
+    paired = False
     for frame in event_stream(c, timeout=PAIR_TIMEOUT_S):
-        code, msg = _pair_event(frame, addr)
+        # A BLE keyboard advertising with a private address connects under
+        # its identity address once paired, so after "paired" any connect
+        # event is ours.
+        target = addr
+        if paired and frame.cmd == proto.EVT_DEVICE_STATE:
+            target = _addr(frame.payload)
+        code, msg = _pair_event(frame, target)
+        if msg == "Paired.":
+            paired = True
         if msg:
             print(msg, flush=True)
         if code is not None:
@@ -82,15 +93,16 @@ def cmd_devices(c, args) -> int:
     entries = c.list_devices()
     if args.json:
         import json
-        print(json.dumps([{"address": proto.format_addr(e.addr), "name": e.name,
-                           "kind": proto.cod_kind(e.cod), "connected": e.connected,
+        print(json.dumps([{"address": proto.format_addr(e.addr), "type": proto.atype_name(e.atype),
+                           "name": e.name, "kind": e.kind, "connected": e.connected,
                            "slot": e.slot} for e in entries], indent=2))
         return 0
     if not entries:
         print("No paired devices. Use `bridgectl scan` then `bridgectl pair <address>`.")
     for e in entries:
         state = f"connected (slot {e.slot})" if e.connected else "not connected"
-        print(f"{proto.format_addr(e.addr)}  {state:<21} {proto.cod_kind(e.cod):<14} "
+        bus = "BLE" if proto.is_le(e.atype) else "BR/EDR"
+        print(f"{proto.format_addr(e.addr)}  {state:<21} {bus:<6} {e.kind:<14} "
               f"{e.name or '(no name)'}")
     return 0
 
@@ -101,6 +113,8 @@ def add_parsers(sub) -> None:
     ps.set_defaults(fn=cmd_scan)
     pp = sub.add_parser("pair", help="pair and connect (shows any passkey to type)")
     pp.add_argument("address", help="AA:BB:CC:DD:EE:FF from `scan`")
+    pp.add_argument("--type", choices=list(proto.ATYPE_BY_NAME),
+                    help="address type (default: as seen by the last scan, else classic)")
     pp.set_defaults(fn=cmd_pair)
     pf = sub.add_parser("forget", help="remove a paired device")
     pf.add_argument("address", nargs="?")

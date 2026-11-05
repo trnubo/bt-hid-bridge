@@ -7,12 +7,14 @@ void bt_conns_init(bt_conns_t *t) {
     memset(t, 0, sizeof *t);
 }
 
-bt_conn_t *bt_conn_open(bt_conns_t *t, uint16_t cid, const uint8_t addr[6], uint8_t slot) {
+bt_conn_t *bt_conn_open(bt_conns_t *t, bool le, uint16_t cid, const uint8_t addr[6],
+                        uint8_t slot) {
     for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
         bt_conn_t *c = &t->conn[i];
         if (c->used) continue;
         memset(c, 0, sizeof *c);
         c->used = true;
+        c->le = le;
         c->cid = cid;
         memcpy(c->addr, addr, 6);
         c->slot = slot;
@@ -25,9 +27,17 @@ void bt_conn_close(bt_conn_t *c) {
     memset(c, 0, sizeof *c);
 }
 
-bt_conn_t *bt_conn_by_cid(bt_conns_t *t, uint16_t cid) {
+bt_conn_t *bt_conn_by_cid(bt_conns_t *t, bool le, uint16_t cid) {
     for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
-        if (t->conn[i].used && t->conn[i].cid == cid) return &t->conn[i];
+        const bt_conn_t *c = &t->conn[i];
+        if (c->used && c->le == le && c->cid == cid) return &t->conn[i];
+    }
+    return NULL;
+}
+
+bt_conn_t *bt_conn_by_handle(bt_conns_t *t, uint16_t con_handle) {
+    for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
+        if (t->conn[i].used && t->conn[i].con_handle == con_handle) return &t->conn[i];
     }
     return NULL;
 }

@@ -1,4 +1,4 @@
-// State shared by bt_gap.c and bt_classic_hid.c.
+// State shared by bt_gap.c, bt_classic_hid.c and bt_le_hid.c.
 #ifndef BT_BT_INTERNAL_H
 #define BT_BT_INTERNAL_H
 
@@ -23,6 +23,11 @@ uint32_t bt_now_ms(void);
 uint16_t bt_lsto_slots(void);
 void bt_save_bonds(void);
 void bt_emit_device_state(const uint8_t addr[6], uint8_t state, uint8_t status, uint8_t slot);
+// A HID connection came up: add or refresh the bond record (name and class
+// from the scan, looked up by the address we connected to). An evicted
+// oldest bond is forgotten properly first.
+void bt_remember_bond(const uint8_t addr[6], uint8_t atype, const uint8_t seen_addr[6],
+                      bool new_pairing);
 
 // bt_classic_hid.c
 void bt_classic_hid_init(void);
@@ -31,5 +36,19 @@ void bt_classic_hid_disconnect_addr(const uint8_t addr[6]);
 void bt_classic_hid_task(uint32_t now_ms);
 void bt_classic_hid_role_change(const uint8_t addr[6], uint8_t role);
 void bt_classic_hid_reapply_lsto(void);
+
+// bt_le_hid.c
+void bt_le_init(void);
+void bt_le_apply_settings(void);
+void bt_le_hci_event(const uint8_t *packet);
+void bt_le_hids_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size);
+void bt_le_hid_task(uint32_t now_ms);
+void bt_le_scan(bool on);
+bool bt_le_connect(const uint8_t addr[6], uint8_t atype);
+void bt_le_cancel(const uint8_t addr[6]);
+void bt_le_disconnect_addr(const uint8_t addr[6]);
+void bt_le_forget(const uint8_t addr[6], uint8_t atype);
+// Rebuilds the list of bonded LE devices we connect to when they advertise.
+void bt_le_refresh_reconnect(void);
 
 #endif

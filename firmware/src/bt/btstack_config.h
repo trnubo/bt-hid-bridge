@@ -10,6 +10,11 @@
 // Not used (we never advertise), but this BTstack version's hci.c privacy code
 // needs it to compile with ENABLE_LE_CENTRAL.
 #define ENABLE_LE_PERIPHERAL
+// Bonded keyboards that advertise with resolvable private addresses: the
+// controller resolves them against the bonds' IRKs, so the reconnect filter
+// accept list can hold identity addresses (used only if the controller
+// supports it).
+#define ENABLE_LE_PRIVACY_ADDRESS_RESOLUTION
 #define ENABLE_LOG_ERROR
 #define ENABLE_LOG_INFO
 #define ENABLE_PRINTF_HEXDUMP
@@ -36,20 +41,21 @@
 #define MAX_NR_HCI_CONNECTIONS (BRIDGE_MAX_DEVICES + 1)
 #define MAX_NR_HID_HOST_CONNECTIONS BRIDGE_MAX_DEVICES
 #define MAX_NR_HIDS_CLIENTS BRIDGE_MAX_DEVICES
-#define MAX_NR_GATT_CLIENTS BRIDGE_MAX_DEVICES
+// One GATT client per LE link (HIDS client discovery and writes).
+#define MAX_NR_GATT_CLIENTS (BRIDGE_MAX_DEVICES + 1)
 // Classic HID: control + interrupt per device, plus SDP.
 #define MAX_NR_L2CAP_CHANNELS (2 * BRIDGE_MAX_DEVICES + 2)
 #define MAX_NR_L2CAP_SERVICES 3
 #define MAX_NR_SM_LOOKUP_ENTRIES 3
-#define MAX_NR_WHITELIST_ENTRIES 16
-#define MAX_NR_LE_DEVICE_DB_ENTRIES 16
+#define MAX_NR_WHITELIST_ENTRIES BONDS_MAX
+#define MAX_NR_LE_DEVICE_DB_ENTRIES BONDS_MAX
 #define MAX_NR_SERVICE_RECORD_ITEMS 2
 
 // Bonds kept in flash (more than can be connected at once; core/bonds.h).
 #define NVM_NUM_LINK_KEYS BONDS_MAX
 #define NVM_NUM_DEVICE_DB_ENTRIES BONDS_MAX
 
-// No malloc: fixed-size ATT DB (we're a GATT client only).
+// No malloc. Our GATT server DB is the compiled bt_gatt_db.h (GAP name only).
 #define MAX_ATT_DB_SIZE 512
 
 // --- HAL ------------------------------------------------------------------------

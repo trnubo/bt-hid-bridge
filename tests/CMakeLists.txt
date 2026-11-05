@@ -60,6 +60,9 @@ bridge_test(test_bt_report)
 bridge_test(test_bonds)
 bridge_test(test_pairing)
 bridge_test(test_bt_conn)
+bridge_test(test_bt_adv)
+bridge_test(test_loop_stats)
+
 
 # Descriptor check: dump report descriptors, decode with hid-decode, diff
 # against the checked-in expected output (SPEC §8.1).

@@ -18,12 +18,13 @@ static size_t put_str(uint8_t *p, const char *s, size_t max) {
     return n;
 }
 
-size_t proto_scan_result_encode(const uint8_t addr[6], uint32_t cod, int8_t rssi,
+size_t proto_scan_result_encode(const uint8_t addr[6], uint8_t atype, uint32_t cod, int8_t rssi,
                                 const char *name, uint8_t *out) {
     memcpy(out, addr, PROTO_ADDR_LEN);
-    put_u24(out + 6, cod);
-    out[9] = (uint8_t)rssi;
-    return 10u + put_str(out + 10, name, PROTO_SCAN_NAME_MAX);
+    out[6] = atype;
+    put_u24(out + 7, cod);
+    out[10] = (uint8_t)rssi;
+    return 11u + put_str(out + 11, name, PROTO_SCAN_NAME_MAX);
 }
 
 size_t proto_passkey_encode(const uint8_t addr[6], uint32_t passkey, uint8_t *out) {
@@ -51,8 +52,9 @@ size_t proto_device_entry_encode(uint8_t total, uint8_t index, const bond_t *b,
     out[0] = total;
     out[1] = index;
     memcpy(out + 2, b->addr, PROTO_ADDR_LEN);
-    put_u24(out + 8, b->cod);
-    out[11] = connected ? PROTO_DEVICE_CONNECTED : 0u;
-    out[12] = slot;
-    return 13u + put_str(out + 13, b->name, BOND_NAME_MAX);
+    out[8] = b->atype;
+    put_u24(out + 9, b->cod);
+    out[12] = connected ? PROTO_DEVICE_CONNECTED : 0u;
+    out[13] = slot;
+    return 14u + put_str(out + 14, b->name, BOND_NAME_MAX);
 }

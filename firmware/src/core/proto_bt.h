@@ -1,4 +1,4 @@
-// Payloads of the Bluetooth commands and events (protocol v3, PROTOCOL.md).
+// Payloads of the Bluetooth commands and events (protocol v4, PROTOCOL.md).
 // Addresses are 6 bytes, most significant first (as displayed).
 #ifndef CORE_PROTO_BT_H
 #define CORE_PROTO_BT_H
@@ -10,11 +10,12 @@
 #include "core/bonds.h"
 
 #define PROTO_ADDR_LEN 6u
-#define PROTO_SCAN_NAME_MAX 49u // 59 - addr 6 - cod 3 - rssi 1
+#define PROTO_SCAN_NAME_MAX 48u // 59 - addr 6 - atype 1 - class 3 - rssi 1
 #define PROTO_RSSI_UNKNOWN 127
 
-// SCAN_RESULT: [addr][cod u24][rssi i8][name...]
-size_t proto_scan_result_encode(const uint8_t addr[6], uint32_t cod, int8_t rssi,
+// SCAN_RESULT: [addr][atype][class u24][rssi i8][name...]. atype: bt_atype_t;
+// class: Classic class of device, or LE appearance (0 = unknown).
+size_t proto_scan_result_encode(const uint8_t addr[6], uint8_t atype, uint32_t cod, int8_t rssi,
                                 const char *name, uint8_t *out);
 // PAIRING_PASSKEY: [addr][passkey u32]
 size_t proto_passkey_encode(const uint8_t addr[6], uint32_t passkey, uint8_t *out);
@@ -25,7 +26,7 @@ size_t proto_device_state_encode(const uint8_t addr[6], uint8_t state, uint8_t s
                                  uint8_t slot, uint8_t *out);
 
 #define PROTO_DEVICE_CONNECTED 0x01u
-// LIST_DEVICES response: [total][index][addr][cod u24][flags][slot][name...]
+// LIST_DEVICES response: [total][index][addr][atype][class u24][flags][slot][name...]
 size_t proto_device_entry_encode(uint8_t total, uint8_t index, const bond_t *b,
                                  bool connected, uint8_t slot, uint8_t *out);
 

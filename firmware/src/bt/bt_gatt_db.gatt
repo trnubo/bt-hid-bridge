@@ -1,0 +1,7 @@
+// Our own GATT server: only the GAP service. We're a GATT client of the
+// keyboards; some read the host's name after connecting and stall if no
+// server answers.
+PRIMARY_SERVICE, GAP_SERVICE
+CHARACTERISTIC, GAP_DEVICE_NAME, READ, "BT HID Bridge"
+// Appearance: generic computer.
+CHARACTERISTIC, GAP_APPEARANCE, READ, 80 00

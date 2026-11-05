@@ -13,26 +13,40 @@ void tearDown(void) {
 }
 
 static void test_open_lookup_close(void) {
-    bt_conn_t *a = bt_conn_open(&t, 0x41, A, 2);
-    bt_conn_t *b = bt_conn_open(&t, 0x42, B, 3);
-    TEST_ASSERT_EQUAL_PTR(a, bt_conn_by_cid(&t, 0x41));
+    bt_conn_t *a = bt_conn_open(&t, false, 0x41, A, 2);
+    bt_conn_t *b = bt_conn_open(&t, false, 0x42, B, 3);
+    TEST_ASSERT_EQUAL_PTR(a, bt_conn_by_cid(&t, false, 0x41));
     TEST_ASSERT_EQUAL_PTR(b, bt_conn_by_slot(&t, 3));
     TEST_ASSERT_EQUAL_PTR(a, bt_conn_by_addr(&t, A));
     bt_conn_close(a);
-    TEST_ASSERT_NULL(bt_conn_by_cid(&t, 0x41));
+    TEST_ASSERT_NULL(bt_conn_by_cid(&t, false, 0x41));
     TEST_ASSERT_NULL(bt_conn_by_addr(&t, A));
     TEST_ASSERT_NULL(bt_conn_by_slot(&t, 2));
 }
 
+static void test_classic_and_le_cids_dont_collide(void) {
+    bt_conn_t *a = bt_conn_open(&t, false, 0x41, A, 0);
+    bt_conn_t *b = bt_conn_open(&t, true, 0x41, B, 1);
+    a->con_handle = 0x0B;
+    b->con_handle = 0x40;
+    TEST_ASSERT_EQUAL_PTR(a, bt_conn_by_cid(&t, false, 0x41));
+    TEST_ASSERT_EQUAL_PTR(b, bt_conn_by_cid(&t, true, 0x41));
+    TEST_ASSERT_EQUAL_PTR(b, bt_conn_by_handle(&t, 0x40));
+    TEST_ASSERT_NULL(bt_conn_by_handle(&t, 0x41));
+    bt_conn_close(b);
+    TEST_ASSERT_NULL(bt_conn_by_cid(&t, true, 0x41));
+    TEST_ASSERT_NULL(bt_conn_by_handle(&t, 0x40));
+}
+
 static void test_table_full(void) {
     for (uint8_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
-        TEST_ASSERT_NOT_NULL(bt_conn_open(&t, (uint16_t)(0x40 + i), A, i));
+        TEST_ASSERT_NOT_NULL(bt_conn_open(&t, false, (uint16_t)(0x40 + i), A, i));
     }
-    TEST_ASSERT_NULL(bt_conn_open(&t, 0x99, B, 9));
+    TEST_ASSERT_NULL(bt_conn_open(&t, false, 0x99, B, 9));
 }
 
 static void test_led_delivery(void) {
-    bt_conn_t *c = bt_conn_open(&t, 0x41, A, 0);
+    bt_conn_t *c = bt_conn_open(&t, false, 0x41, A, 0);
     uint8_t leds;
     TEST_ASSERT_FALSE(bt_conn_led_due(c, 0, &leds)); // nothing requested
     bt_conn_led_request(c, 0x02);
@@ -48,7 +62,7 @@ static void test_led_delivery(void) {
 }
 
 static void test_led_retry_when_channel_busy(void) {
-    bt_conn_t *c = bt_conn_open(&t, 0x41, A, 0);
+    bt_conn_t *c = bt_conn_open(&t, false, 0x41, A, 0);
     uint8_t leds;
     bt_conn_led_request(c, 0x01);
     TEST_ASSERT_TRUE(bt_conn_led_due(c, 100, &leds));
@@ -58,7 +72,7 @@ static void test_led_retry_when_channel_busy(void) {
 }
 
 static void test_led_handshake_timeout(void) {
-    bt_conn_t *c = bt_conn_open(&t, 0x41, A, 0);
+    bt_conn_t *c = bt_conn_open(&t, false, 0x41, A, 0);
     uint8_t leds;
     bt_conn_led_request(c, 0x01);
     bt_conn_led_sent(c, true, 1000);
@@ -69,7 +83,7 @@ static void test_led_handshake_timeout(void) {
 }
 
 static void test_led_format_auto_and_forced(void) {
-    bt_conn_t *c = bt_conn_open(&t, 0x41, A, 0);
+    bt_conn_t *c = bt_conn_open(&t, false, 0x41, A, 0);
     TEST_ASSERT_EQUAL(BT_LED_INTR_NO_ID, bt_conn_led_format(c, 0));
     c->reports_have_id = true; // keyboard ignored SET_PROTOCOL(boot)
     TEST_ASSERT_EQUAL(BT_LED_INTR_ID1, bt_conn_led_format(c, 0));
@@ -81,7 +95,7 @@ static void test_led_format_auto_and_forced(void) {
 }
 
 static void test_report_id_detection_repushes_leds(void) {
-    bt_conn_t *c = bt_conn_open(&t, 0x41, A, 0);
+    bt_conn_t *c = bt_conn_open(&t, false, 0x41, A, 0);
     uint8_t leds;
     bt_conn_led_request(c, 0x02); // push on connect, format still unknown
     bt_conn_led_due(c, 0, &leds);
@@ -101,6 +115,7 @@ static void test_report_id_detection_repushes_leds(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_open_lookup_close);
+    RUN_TEST(test_classic_and_le_cids_dont_collide);
     RUN_TEST(test_table_full);
     RUN_TEST(test_led_delivery);
     RUN_TEST(test_led_retry_when_channel_busy);

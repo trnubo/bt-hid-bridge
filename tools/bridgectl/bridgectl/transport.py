@@ -58,11 +58,18 @@ class HidTransport:
 
     def write(self, frame: bytes) -> None:
         # Leading 0x00: report ID placeholder for an interface without IDs.
-        if self._dev.write(b"\x00" + frame) < 0:
+        try:
+            n = self._dev.write(b"\x00" + frame)
+        except OSError as e:
+            raise TransportError(f"bridge disconnected ({e})") from e
+        if n < 0:
             raise TransportError("write failed")
 
     def read(self, timeout_ms: int) -> bytes | None:
-        data = self._dev.read(FRAME_SIZE, timeout_ms)
+        try:
+            data = self._dev.read(FRAME_SIZE, timeout_ms)
+        except OSError as e:  # the bridge rebooted or was unplugged
+            raise TransportError(f"bridge disconnected ({e})") from e
         return bytes(data) if data else None
 
     def close(self) -> None:

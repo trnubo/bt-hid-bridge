@@ -185,6 +185,115 @@ static void test_nkro_unrepresentable_key_counted(void) {
     hub_disconnect(&h, (uint8_t)id);
 }
 
+// --- keyboard state queue (no transitions lost) --------------------------------
+
+static bool nkro_has(const hid_report_t *r, uint8_t usage) {
+    return (r->data[1 + usage / 8u] >> (usage % 8u)) & 1u;
+}
+
+// Press and release before the host polls: both states still reach it.
+static void test_tap_between_polls_is_not_lost(void) {
+    const uint8_t a[] = {0x04};
+    int id = hub_connect(&h, DEV_KIND_VIRTUAL);
+    hub_keyboard(&h, (uint8_t)id, 0, a, 1, 0);
+    hub_keyboard(&h, (uint8_t)id, 0, NULL, 0, 0);
+    hid_report_t r;
+    TEST_ASSERT_TRUE(send(1, &r));
+    TEST_ASSERT_TRUE(nkro_has(&r, 0x04)); // press...
+    TEST_ASSERT_TRUE(send(1, &r));
+    TEST_ASSERT_FALSE(nkro_has(&r, 0x04)); // ...then release
+    TEST_ASSERT_FALSE(send(1, &r));
+    TEST_ASSERT_EQUAL_UINT32(0, h.counters.reports_dropped);
+    TEST_ASSERT_EQUAL_UINT8(1, h.counters.kbq_max);
+}
+
+static void test_queue_order_across_devices_boot_route(void) {
+    hub_usb_set_protocol(&h, 0, USB_PROTOCOL_BOOT);
+    const uint8_t a[] = {0x04}, b[] = {0x05};
+    int x = hub_connect(&h, DEV_KIND_VIRTUAL), y = hub_connect(&h, DEV_KIND_VIRTUAL);
+    hub_keyboard(&h, (uint8_t)x, 0, a, 1, 0);    // A
+    hub_keyboard(&h, (uint8_t)y, 0, b, 1, 0);    // A+B
+    hub_keyboard(&h, (uint8_t)x, 0, NULL, 0, 0); // B
+    hub_keyboard(&h, (uint8_t)y, 0, NULL, 0, 0); // none
+    const uint8_t expect[4][2] = {{0x04, 0}, {0x04, 0x05}, {0x05, 0}, {0, 0}};
+    hid_report_t r;
+    for (int i = 0; i < 4; i++) {
+        TEST_ASSERT_FALSE(hub_next_report(&h, 1, &r)); // NKRO route stays silent
+        TEST_ASSERT_TRUE(send(0, &r));
+        TEST_ASSERT_EQUAL_HEX8(expect[i][0], r.data[2]);
+        TEST_ASSERT_EQUAL_HEX8(expect[i][1], r.data[3]);
+    }
+    TEST_ASSERT_FALSE(send(0, &r));
+}
+
+static void test_no_queueing_when_each_state_was_sent(void) {
+    const uint8_t a[] = {0x04};
+    int id = hub_connect(&h, DEV_KIND_VIRTUAL);
+    for (int i = 0; i < 20; i++) {
+        hub_keyboard(&h, (uint8_t)id, 0, (i & 1) ? NULL : a, (i & 1) ? 0u : 1u, 0);
+        TEST_ASSERT_TRUE(send(1, NULL));
+    }
+    TEST_ASSERT_EQUAL_UINT8(0, h.counters.kbq_max);
+}
+
+static void test_queue_overflow_counts_drops(void) {
+    const uint8_t a[] = {0x04};
+    int id = hub_connect(&h, DEV_KIND_VIRTUAL);
+    // 2 * HUB_KB_QUEUE + 1 changes without a poll: 2 * HUB_KB_QUEUE states
+    // are superseded; the first HUB_KB_QUEUE are queued, the rest lost and
+    // counted.
+    for (unsigned i = 0; i < 2u * HUB_KB_QUEUE + 1u; i++) {
+        hub_keyboard(&h, (uint8_t)id, 0, (i & 1u) ? NULL : a, (i & 1u) ? 0u : 1u, 0);
+    }
+    TEST_ASSERT_EQUAL_UINT8(HUB_KB_QUEUE, h.counters.kbq_max);
+    TEST_ASSERT_EQUAL_UINT32(HUB_KB_QUEUE, h.counters.reports_dropped);
+    hid_report_t r;
+    int sent = 0;
+    while (send(1, &r)) sent++;
+    TEST_ASSERT_EQUAL_INT(HUB_KB_QUEUE + 1, sent); // queued states, then the latest
+    TEST_ASSERT_TRUE(nkro_has(&r, 0x04));          // ends as the device is now: pressed
+}
+
+static void test_queue_cleared_by_suspend_and_route_switch(void) {
+    const uint8_t a[] = {0x04};
+    int id = hub_connect(&h, DEV_KIND_VIRTUAL);
+    hub_keyboard(&h, (uint8_t)id, 0, a, 1, 0);
+    hub_keyboard(&h, (uint8_t)id, 0, NULL, 0, 0);
+    hub_usb_set_protocol(&h, 0, USB_PROTOCOL_BOOT); // route switch: history dropped
+    TEST_ASSERT_EQUAL_UINT8(0, h.kbq_count);
+    hub_keyboard(&h, (uint8_t)id, 0, a, 1, 0);
+    hub_keyboard(&h, (uint8_t)id, 0, NULL, 0, 0);
+    // The unsent "released" from before the switch, then the press.
+    TEST_ASSERT_EQUAL_UINT8(2, h.kbq_count);
+    hub_usb_suspend(&h, false);
+    TEST_ASSERT_EQUAL_UINT8(0, h.kbq_count);
+    hub_keyboard(&h, (uint8_t)id, 0, a, 1, 0); // suspended: not queued
+    hub_keyboard(&h, (uint8_t)id, 0, NULL, 0, 0);
+    TEST_ASSERT_EQUAL_UINT8(0, h.kbq_count);
+}
+
+static void test_queued_state_invisible_on_route_is_skipped(void) {
+    const uint8_t hi[] = {0x87}; // can't be carried by NKRO
+    int id = hub_connect(&h, DEV_KIND_VIRTUAL);
+    hub_keyboard(&h, (uint8_t)id, 0, hi, 1, 0);
+    const uint8_t a[] = {0x04};
+    hub_keyboard(&h, (uint8_t)id, 0, a, 1, 0);
+    hid_report_t r;
+    TEST_ASSERT_TRUE(send(1, &r)); // the 0x87-only state looks like "nothing": skipped
+    TEST_ASSERT_TRUE(nkro_has(&r, 0x04));
+    TEST_ASSERT_FALSE(send(1, &r));
+}
+
+static void test_per_device_report_count_and_ignored(void) {
+    const uint8_t a[] = {0x04};
+    int id = kbd(0, a, 1);
+    hub_keyboard(&h, (uint8_t)id, 0, NULL, 0, 0);
+    TEST_ASSERT_EQUAL_UINT32(2, devices_get(&h.devices, (uint8_t)id)->reports);
+    hub_report_ignored(&h);
+    TEST_ASSERT_EQUAL_UINT32(1, h.counters.reports_ignored);
+    TEST_ASSERT_EQUAL_UINT32(0, h.counters.reports_dropped);
+}
+
 // --- §5.4 stuck keys ----------------------------------------------------------
 
 static void test_disconnect_releases_keys(void) {
@@ -363,5 +472,12 @@ int main(void) {
     RUN_TEST(test_release_and_mouse_do_not_wake);
     RUN_TEST(test_consumer_wakes_and_is_dropped);
     RUN_TEST(test_get_report_reflects_state);
+    RUN_TEST(test_tap_between_polls_is_not_lost);
+    RUN_TEST(test_queue_order_across_devices_boot_route);
+    RUN_TEST(test_no_queueing_when_each_state_was_sent);
+    RUN_TEST(test_queue_overflow_counts_drops);
+    RUN_TEST(test_queue_cleared_by_suspend_and_route_switch);
+    RUN_TEST(test_queued_state_invisible_on_route_is_skipped);
+    RUN_TEST(test_per_device_report_count_and_ignored);
     return UNITY_END();
 }

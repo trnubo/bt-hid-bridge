@@ -21,6 +21,11 @@ static void get_status(proto_status_t *st) {
     (void)st;
 }
 
+static void get_stats(proto_stats_t *st, bool reset) {
+    (void)reset;
+    st->slots = PROTO_STATS_SLOTS_MAX;
+}
+
 static void reboot(bool bootsel) {
     (void)bootsel;
 }
@@ -95,6 +100,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     const cmd_env_t env = {
         .get_info = get_info,
         .get_status = get_status,
+        .get_stats = get_stats,
         .request_reboot = reboot,
         .set_log_subscribed = subscribe,
         .setting_changed = changed,

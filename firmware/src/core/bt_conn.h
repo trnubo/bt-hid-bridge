@@ -16,10 +16,11 @@
 
 typedef struct {
     bool used;
+    bool le;               // HID over GATT (cid = HIDS client cid); else Classic HID host
     uint16_t cid;
     uint8_t addr[6];
     uint8_t slot;          // hub device slot
-    uint16_t con_handle;   // ACL link
+    uint16_t con_handle;   // ACL / LE link
     bool lsto_pending;     // supervision timeout still to be written
     bool reports_have_id;  // input reports carry report ID 1 (report protocol)
     uint8_t raw_logged;    // first input reports logged for diagnosis
@@ -35,9 +36,13 @@ typedef struct {
 } bt_conns_t;
 
 void bt_conns_init(bt_conns_t *t);
-bt_conn_t *bt_conn_open(bt_conns_t *t, uint16_t cid, const uint8_t addr[6], uint8_t slot);
+// Classic and LE channel ids come from separate allocators and may collide,
+// so lookups by cid name the transport.
+bt_conn_t *bt_conn_open(bt_conns_t *t, bool le, uint16_t cid, const uint8_t addr[6],
+                        uint8_t slot);
 void bt_conn_close(bt_conn_t *c);
-bt_conn_t *bt_conn_by_cid(bt_conns_t *t, uint16_t cid);
+bt_conn_t *bt_conn_by_cid(bt_conns_t *t, bool le, uint16_t cid);
+bt_conn_t *bt_conn_by_handle(bt_conns_t *t, uint16_t con_handle);
 bt_conn_t *bt_conn_by_slot(bt_conns_t *t, uint8_t slot);
 bt_conn_t *bt_conn_by_addr(bt_conns_t *t, const uint8_t addr[6]);
 

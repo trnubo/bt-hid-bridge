@@ -38,10 +38,14 @@ int main(void) {
     watchdog_enable(WATCHDOG_TIMEOUT_MS, true);
     LOG_INFO("init done");
 
+    uint32_t loop_start = time_us_32();
     for (;;) {
         cyw43_arch_poll();
         tud_task();
         app_task();
         watchdog_update();
+        uint32_t now = time_us_32();
+        app_loop_record(now - loop_start);
+        loop_start = now;
     }
 }

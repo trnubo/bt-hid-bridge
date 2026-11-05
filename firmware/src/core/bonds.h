@@ -13,9 +13,22 @@
 #define BONDS_MAX (2 * BRIDGE_MAX_DEVICES)
 #define BOND_NAME_MAX 24u
 
+// Address type, as in the config protocol (PROTOCOL.md).
+typedef enum {
+    BT_ATYPE_CLASSIC = 0,   // BR/EDR
+    BT_ATYPE_LE_PUBLIC = 1, // LE public address
+    BT_ATYPE_LE_RANDOM = 2, // LE random (static) identity address
+    BT_ATYPE_COUNT,
+} bt_atype_t;
+
+static inline bool bt_atype_is_le(uint8_t atype) {
+    return atype == BT_ATYPE_LE_PUBLIC || atype == BT_ATYPE_LE_RANDOM;
+}
+
 typedef struct {
-    uint8_t addr[6]; // as displayed, most significant byte first
-    uint32_t cod;    // class of device (24 bits)
+    uint8_t addr[6]; // as displayed, most significant byte first; LE: identity address
+    uint8_t atype;   // bt_atype_t
+    uint32_t cod;    // Classic: class of device (24 bits); LE: GAP appearance (16 bits)
     char name[BOND_NAME_MAX + 1u];
 } bond_t;
 
@@ -25,13 +38,19 @@ typedef struct {
 } bonds_t;
 
 void bonds_init(bonds_t *b);
-// Adds or updates. When full, the oldest entry is replaced. Returns the entry.
-bond_t *bonds_upsert(bonds_t *b, const uint8_t addr[6], uint32_t cod, const char *name);
+// Adds or updates. When full, the oldest entry is replaced (see
+// bonds_victim). Returns the entry.
+bond_t *bonds_upsert(bonds_t *b, const uint8_t addr[6], uint8_t atype, uint32_t cod,
+                     const char *name);
+// The entry bonds_upsert(addr) would push out, or NULL. The adapter deletes
+// its keys first so BTstack's key store and this table stay in step.
+const bond_t *bonds_victim(const bonds_t *b, const uint8_t addr[6]);
 bool bonds_remove(bonds_t *b, const uint8_t addr[6]);
 const bond_t *bonds_find(const bonds_t *b, const uint8_t addr[6]);
 
-// Flash blob: [version][count][entries: addr 6, cod 3, name_len 1, name].
-#define BONDS_BLOB_MAX (2u + BONDS_MAX * (10u + BOND_NAME_MAX))
+// Flash blob v2: [version][count][entries: addr 6, atype 1, cod 3, name_len 1,
+// name]. v1 (M3, no atype: all Classic) is still read.
+#define BONDS_BLOB_MAX (2u + BONDS_MAX * (11u + BOND_NAME_MAX))
 size_t bonds_serialize(const bonds_t *b, uint8_t *out, size_t cap);
 bool bonds_deserialize(bonds_t *b, const uint8_t *in, size_t len); // false: left empty
 

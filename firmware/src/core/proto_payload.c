@@ -44,6 +44,22 @@ size_t proto_status_encode(const proto_status_t *st, uint8_t *out) {
     return PROTO_STATUS_SIZE;
 }
 
+size_t proto_stats_encode(const proto_stats_t *st, uint8_t *out) {
+    proto_put_u32(out + 0, st->window_ms);
+    proto_put_u32(out + 4, st->loops);
+    proto_put_u32(out + 8, st->loop_max_us);
+    proto_put_u32(out + 12, st->reports_ignored);
+    out[16] = st->kbq_max;
+    uint8_t n = st->slots < PROTO_STATS_SLOTS_MAX ? st->slots : (uint8_t)PROTO_STATS_SLOTS_MAX;
+    out[17] = n;
+    for (size_t i = 0; i < n; i++) {
+        uint8_t *p = out + PROTO_STATS_HEADER + PROTO_STATS_SLOT_SIZE * i;
+        p[0] = st->slot[i].kind;
+        proto_put_u32(p + 1, st->slot[i].reports);
+    }
+    return PROTO_STATS_HEADER + PROTO_STATS_SLOT_SIZE * (size_t)n;
+}
+
 size_t proto_log_encode(uint8_t level, bool more, const char *text, size_t len, uint8_t *out) {
     if (len > PROTO_LOG_TEXT_MAX) len = PROTO_LOG_TEXT_MAX;
     out[0] = level;
