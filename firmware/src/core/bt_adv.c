@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#define AD_FLAGS 0x01u
 #define AD_UUID16_INCOMPLETE 0x02u
 #define AD_UUID16_COMPLETE 0x03u
 #define AD_NAME_SHORT 0x08u
@@ -35,6 +36,12 @@ bool bt_adv_parse(const uint8_t *data, size_t len, bt_adv_t *out) {
                 if ((uint16_t)(v[k] | (v[k + 1u] << 8)) == BT_UUID16_HID) out->has_hid_uuid = true;
             }
             break;
+        case AD_FLAGS:
+            if (n >= 1u) {
+                out->has_flags = true;
+                out->flags = v[0];
+            }
+            break;
         case AD_APPEARANCE:
             if (n >= 2u) {
                 out->has_appearance = true;
@@ -52,6 +59,10 @@ bool bt_adv_parse(const uint8_t *data, size_t len, bt_adv_t *out) {
 
 bool bt_appearance_is_hid(uint16_t appearance) {
     return (appearance >> 6) == (BT_APPEARANCE_HID_GENERIC >> 6);
+}
+
+bool bt_adv_is_discoverable(const bt_adv_t *adv) {
+    return adv->has_flags && (adv->flags & BT_AD_FLAGS_DISCOVERABLE) != 0u;
 }
 
 bool bt_adv_is_hid(const bt_adv_t *adv) {

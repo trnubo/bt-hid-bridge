@@ -75,7 +75,37 @@ static bool is_bonded(bd_addr_t addr) {
     return gap_get_link_key_for_bd_addr(addr, key, &type) != 0;
 }
 
-bool bt_classic_hid_connect(const uint8_t addr[6]) {
+// Outgoing HID connection not yet open (pairing or reconnect page), so a
+// timeout can abort it: otherwise BTstack keeps it and refuses new connects
+// to that address.
+static struct {
+    bool used;
+    uint8_t addr[6];
+    uint16_t cid;
+} s_pending;
+
+// BTstack's HID host runs one SDP query at a time through a single shared
+// request: a report-mode connect issued while another connection's query is
+// queued is never started, and can't be cancelled either (hid_host_disconnect
+// ignores a connection without channels), so that address stays refused
+// (0x0C) until reboot. Seen in M7 when button pairing met a reconnect page.
+// So outgoing connects wait until no connection is in its SDP stage: our own
+// pending connect, or a connection still waiting for its descriptor.
+static struct {
+    bool used;
+    uint8_t addr[6];
+} s_deferred;
+
+static bool sdp_busy(void) {
+    if (s_pending.used) return true;
+    for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
+        const bt_conn_t *c = &bt_ctx.conns.conn[i];
+        if (c->used && !c->le && c->awaiting_descriptor) return true;
+    }
+    return false;
+}
+
+static bool start_connect(const uint8_t addr[6]) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     uint16_t cid;
@@ -89,14 +119,37 @@ bool bt_classic_hid_connect(const uint8_t addr[6]) {
     return true;
 }
 
-// Outgoing HID connection not yet open (pairing or reconnect page), so a
-// timeout can abort it: otherwise BTstack keeps it and refuses new connects
-// to that address.
-static struct {
-    bool used;
-    uint8_t addr[6];
-    uint16_t cid;
-} s_pending;
+// Pairing connects: started from bt_classic_hid_task once no other
+// connection is in its SDP stage and the pairing page timeout is set.
+bool bt_classic_hid_connect(const uint8_t addr[6]) {
+    s_deferred.used = true;
+    memcpy(s_deferred.addr, addr, 6);
+    if (sdp_busy()) LOG_INFO("hid: %s waits for another connection's setup", bd_addr_to_str(addr));
+    return true;
+}
+
+// The controller's page timeout as last written (bt_gap.c sets it at init).
+static uint16_t s_page_timeout = BT_PAGE_TIMEOUT_RECONNECT;
+
+// Writes the page timeout if it differs; false if the command can't go out
+// yet (try again next pass). Commands run in order, so it applies to the
+// page that follows.
+static bool set_page_timeout(uint16_t slots) {
+    if (slots == s_page_timeout) return true;
+    if (!hci_can_send_command_packet_now()) return false;
+    hci_send_cmd(&hci_write_page_timeout, slots);
+    s_page_timeout = slots;
+    return true;
+}
+
+static void deferred_task(void) {
+    if (!s_deferred.used || sdp_busy() || !set_page_timeout(BT_PAGE_TIMEOUT_PAIRING)) return;
+    s_deferred.used = false;
+    if (!start_connect(s_deferred.addr)) {
+        pairing_finished(&bt_ctx.pairing, s_deferred.addr, ERROR_CODE_COMMAND_DISALLOWED);
+    }
+}
+
 
 static void pending_set(const uint8_t addr[6], uint16_t cid) {
     s_pending.used = true;
@@ -110,6 +163,7 @@ static void pending_clear(const uint8_t addr[6]) {
 
 void bt_classic_hid_disconnect_addr(const uint8_t addr[6]) {
     bt_conn_t *c = bt_conn_by_addr(&bt_ctx.conns, addr);
+    if (s_deferred.used && memcmp(s_deferred.addr, addr, 6) == 0) s_deferred.used = false;
     if (c != NULL && !c->le) {
         hid_host_disconnect(c->cid);
     } else if (s_pending.used && memcmp(s_pending.addr, addr, 6) == 0) {
@@ -175,7 +229,11 @@ static void on_opened(const uint8_t *packet) {
     // Report protocol waits for the descriptor (HID_SUBEVENT_DESCRIPTOR_
     // AVAILABLE). Boot only: ask for it now; incoming connections accepted
     // in boot mode already have (DISALLOWED then, harmless).
-    if (!bt_ctx.settings->report_protocol) classic_request_boot(c);
+    if (!bt_ctx.settings->report_protocol) {
+        classic_request_boot(c);
+    } else {
+        c->awaiting_descriptor = true; // SDP (incoming connections: still to run)
+    }
     c->link_ms = link_ms;
     c->open_ms = now;
     // Only the central sets the supervision timeout. Keyboards that page us
@@ -260,9 +318,10 @@ void bt_classic_hid_want_bonds(void) {
 // Bridge-initiated paging (SPEC §6.4): one bonded device at a time.
 static void reconnect_task(uint32_t now_ms) {
     bool can_page = bt_ctx.state == BT_STATE_WORKING && bt_ctx.settings->classic_reconnect &&
-                    bt_ctx.pairing.state == PAIRING_IDLE &&
+                    bt_ctx.pairing.state == PAIRING_IDLE && !sdp_busy() &&
                     devices_count(&bt_ctx.hub->devices) < BRIDGE_MAX_DEVICES;
     uint8_t a[6];
+    if (can_page && !set_page_timeout(BT_PAGE_TIMEOUT_RECONNECT)) return; // next pass
     if (!reconnect_due(&bt_ctx.reconnect, now_ms, can_page, a)) return;
     if (bt_conn_by_addr(&bt_ctx.conns, a) != NULL) {
         reconnect_result(&bt_ctx.reconnect, a, true, now_ms); // already back
@@ -344,6 +403,7 @@ void bt_set_device_leds(uint8_t slot, uint8_t leds) {
 }
 
 void bt_classic_hid_task(uint32_t now_ms) {
+    deferred_task();
     reconnect_task(now_ms);
     for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
         bt_conn_t *c = &bt_ctx.conns.conn[i];

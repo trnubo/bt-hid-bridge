@@ -2,20 +2,25 @@
 
 #include "app/app_config.h"
 #include "bt/bt.h"
+#include "core/button.h"
+#include "core/led_pattern.h"
 #include "core/settings.h"
 #include "pico/stdio.h"
 #include "pico/time.h"
+#include "platform/bootsel.h"
 #include "platform/status_led.h"
 #include "platform/storage.h"
 #include "tusb.h"
 #include "usb/usb_hid.h"
 
-// Heartbeat: short blink once a second, so a hung loop is obvious.
-#define LED_PERIOD_MS 1000u
-#define LED_ON_MS 100u
+// The LED shows the button and pairing (core/led_pattern.h); otherwise a
+// heartbeat, so a hung loop is obvious.
+#define BUTTON_POLL_MS 20u
 
-static absolute_time_t s_led_next;
 static bool s_led_on;
+static button_t s_button;
+static uint32_t s_button_next_ms;
+static uint32_t s_confirm_until_ms; // forget-all done: LED solid for a moment
 
 static hub_t s_hub;
 static settings_t s_settings;
@@ -63,20 +68,48 @@ void app_init(bool cyw43_ok) {
 
     s_led_on = false;
     status_led_set(false);
-    s_led_next = make_timeout_time_ms(LED_PERIOD_MS - LED_ON_MS);
+    button_init(&s_button, app_now_ms());
 }
 
-static void led_task(void) {
-    if (!time_reached(s_led_next)) {
-        return;
+static const char *const k_button_says[] = {
+    [BUTTON_UP] = "released",
+    [BUTTON_HELD] = "held (release now: nothing)",
+    [BUTTON_ARMED_PAIR] = "held 5 s (release now: pair)",
+    [BUTTON_ARMED_FORGET] = "held 25 s (release now: forget all devices)",
+    [BUTTON_CANCELLED] = "held 40 s (cancelled, release)",
+};
+
+static void button_task(uint32_t now) {
+    if ((int32_t)(now - s_button_next_ms) < 0) return;
+    s_button_next_ms = now + BUTTON_POLL_MS;
+    button_action_t a = button_update(&s_button, bootsel_pressed(), now);
+    button_state_t st;
+    if (button_state_changed(&s_button, now, &st) && st != BUTTON_UP) {
+        LOG_INFO("button: %s", k_button_says[st]);
     }
-    s_led_on = !s_led_on;
-    status_led_set(s_led_on);
-    s_led_next = delayed_by_ms(s_led_next, s_led_on ? LED_ON_MS : LED_PERIOD_MS - LED_ON_MS);
+    if (!s_bt) return; // no radio: nothing to pair or forget
+    if (a == BUTTON_ACTION_PAIR) {
+        (void)bt_button_pair();
+    } else if (a == BUTTON_ACTION_FORGET_ALL) {
+        bt_button_forget_all();
+        s_confirm_until_ms = now + LED_CONFIRM_MS;
+    }
+}
+
+static void led_task(uint32_t now) {
+    bool pairing = s_bt && bt_pairing_state() != 0u;
+    led_mode_t m = led_mode(button_state(&s_button, now), pairing, s_confirm_until_ms, now);
+    bool on = led_pattern_on(m, now);
+    if (on != s_led_on) {
+        s_led_on = on;
+        status_led_set(on);
+    }
 }
 
 void app_task(void) {
-    led_task();
+    uint32_t now = app_now_ms();
+    button_task(now);
+    led_task(now);
     if (s_bt) bt_task(app_now_ms());
     app_config_task();
     usb_hid_task(&s_hub);

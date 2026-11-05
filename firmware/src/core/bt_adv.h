@@ -15,7 +15,12 @@
 #define BT_APPEARANCE_KEYBOARD 0x03C1u
 #define BT_APPEARANCE_MOUSE 0x03C2u
 
+// AD Flags: LE Limited / General Discoverable mode.
+#define BT_AD_FLAGS_DISCOVERABLE 0x03u
+
 typedef struct {
+    bool has_flags;
+    uint8_t flags;      // AD type 0x01
     bool has_hid_uuid;  // 0x1812 in a 16-bit service UUID list
     bool has_appearance;
     uint16_t appearance;
@@ -35,5 +40,9 @@ bool bt_appearance_is_hid(uint16_t appearance);
 // A scan result is offered for pairing if it advertises the HID service, or
 // (when the service list didn't fit in the advertisement) a HID appearance.
 bool bt_adv_is_hid(const bt_adv_t *adv);
+
+// In pairing mode (Limited or General Discoverable flag). A bonded device
+// advertising to reconnect usually isn't.
+bool bt_adv_is_discoverable(const bt_adv_t *adv);
 
 #endif

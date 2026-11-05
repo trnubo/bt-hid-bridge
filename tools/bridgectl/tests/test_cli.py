@@ -211,8 +211,9 @@ def test_logs_ends_cleanly_when_bridge_reboots(capsys):
 
 @pytest.mark.skipif(not hasattr(__import__("signal"), "pthread_sigmask"),
                     reason="POSIX signal masks")
-def test_logs_ctrl_c_during_read_unsubscribes(capsys):
-    """Ctrl-C while hidapi is blocked in read() must still end cleanly and unsubscribe.
+def test_logs_ctrl_c_during_read_ends_cleanly(capsys):
+    """Ctrl-C while hidapi is blocked in read() must still end cleanly, leaving the
+    device-wide subscription on for other clients (the web page).
 
     Models the kernel: an unblocked SIGINT interrupts read() and hidapi raises
     OSError("read error"); a blocked SIGINT just stays pending.
@@ -235,7 +236,7 @@ def test_logs_ctrl_c_during_read_unsubscribes(capsys):
     dev.read = read
     assert run(dev, "logs") == 0
     assert capsys.readouterr().out.splitlines() == ["hello"]
-    assert dev.subscribed is False
+    assert dev.subscribed is True
     assert signal.SIGINT not in signal.pthread_sigmask(signal.SIG_BLOCK, [])
 
 

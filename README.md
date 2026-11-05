@@ -149,6 +149,37 @@ too and loses it after the reboot. With several Picos attached, add
 Bonds and settings live in a reserved flash region at the end of flash that
 loads do not touch. Never run `picotool erase` in the normal workflow.
 
+## Web page
+
+`web/` is a static page that does what bridgectl does from Chrome, Edge or
+another Chromium browser (WebHID): status, scan and pair (with the passkey
+shown large), paired devices and forgetting them, settings, logs, restart.
+WebHID needs a secure origin, so serve it rather than opening the file:
+
+```bash
+python3 -m http.server --directory web 8000   # then open http://localhost:8000
+```
+
+Press **Connect** and pick *Bluetooth Bridge*; the browser remembers the
+permission and reconnects by itself after the bridge restarts. On Linux the
+udev rule above gives the browser access (a Flatpak browser also needs device
+access). Firefox and Safari have no WebHID.
+
+## BOOTSEL button
+
+With no computer at hand, hold the bridge's BOOTSEL button and watch the LED;
+the action happens when you let go:
+
+| Held | LED | Let go to |
+| --- | --- | --- |
+| under 5 s | on | do nothing |
+| 5 to 25 s | slow blink | pair the first keyboard or mouse found in pairing mode within 30 s (Just Works: no passkey; a legacy-PIN keyboard needs `0000` + Enter typed) |
+| 25 to 40 s | fast blink | forget every paired device (LED on for 2 s when done) |
+| over 40 s | off | cancel |
+
+While pairing the LED blinks once a second; otherwise it flashes briefly once a
+second.
+
 ## Logs
 
 UART0 on GP0 (TX) / GP1 (RX), 115200 8N1. With the Raspberry Pi Debug Probe:

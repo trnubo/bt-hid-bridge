@@ -1,0 +1,137 @@
+// web/js/proto.js against protocol/test_vectors.json (as the C and Python tests).
+import * as P from "../js/proto.js";
+
+const failures = [];
+let count = 0;
+
+function check(name, cond, detail = "") {
+  count++;
+  if (!cond) failures.push(`${name}${detail ? ": " + detail : ""}`);
+}
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const hex = P.bytesToHex;
+const bytes = P.hexToBytes;
+
+function throwsKind(fn, kind) {
+  try {
+    fn();
+  } catch (e) {
+    return e instanceof P.DecodeError && e.kind === kind;
+  }
+  return false;
+}
+
+function run(V) {
+  check("protocol_version", V.protocol_version === P.PROTOCOL_VERSION);
+  for (const v of V.frames) {
+    const raw = bytes(v.bytes);
+    const f = P.decodeFrame(raw);
+    check(`frame ${v.name}`, eq([f.type, f.cmd, f.seq, f.status], [v.type, v.cmd, v.seq, v.status]) &&
+      hex(f.payload) === v.payload && hex(P.encodeFrame(f)) === v.bytes);
+  }
+  for (const v of V.decode_errors) {
+    check(`decode error ${v.name}`, throwsKind(() => P.decodeFrame(bytes(v.bytes)), v.error));
+  }
+  for (const v of V.info) {
+    const i = P.decodeInfo(bytes(v.payload));
+    check(`info ${v.name}`, i.protocolVersion === P.PROTOCOL_VERSION && eq(i.fw, v.fw) &&
+      i.buildFlags === v.build_flags && i.git === v.git.slice(0, 20) &&
+      i.board === v.board.slice(0, 16));
+  }
+  for (const v of V.status) {
+    const s = P.decodeStatus(bytes(v.payload));
+    const want = {};
+    for (const k of [...P.STATUS_WORDS, "devices", "bt_state", "pairing_state"]) want[k] = v[k];
+    check(`status ${v.name}`, eq([s.flags, s.protocolIf0, s.protocolIf1, s.leds, s.resetReason],
+      [v.flags, v.protocol_if0, v.protocol_if1, v.leds, v.reset_reason]) && eq(s.counters, want),
+    JSON.stringify(s.counters));
+  }
+  for (const v of V.settings) {
+    const p = bytes(v.payload);
+    check(`settings decode ${v.name}`, eq(P.decodeSettings(p), v.values));
+    const enc = Object.entries(v.values).map(([k, x]) => hex(P.encodeSetting(k, x))).join("");
+    check(`settings encode ${v.name}`, enc === v.payload);
+  }
+  for (const v of V.set_setting.filter((s) => s.status === 0)) {
+    const req = bytes(v.request);
+    let val = 0;
+    for (let k = req.length - 1; k >= 2; k--) val = val * 256 + req[k];
+    check(`set_setting ${v.name}`, hex(P.encodeSetting(P.SETTINGS_BY_ID[req[0]].name, val)) === v.request);
+  }
+  for (const v of V.log) {
+    const p = bytes(v.payload);
+    check(`log encode ${v.name}`, hex(P.encodeLog(v.level, v.more, v.text)) === v.payload);
+    const c = P.decodeLog(p);
+    check(`log decode ${v.name}`, c.level === v.level && c.more === v.more &&
+      c.text === new TextDecoder().decode(new TextEncoder().encode(v.text).subarray(0, 57)));
+  }
+  for (const v of V.scan_result) {
+    const r = P.decodeScanResult(bytes(v.payload));
+    check(`scan_result ${v.name}`, hex(r.addr) === v.addr && r.cod === v.cod && r.atype === v.atype &&
+      r.rssi === (v.rssi === 127 ? null : v.rssi) && r.name === v.text.slice(0, 48));
+  }
+  for (const v of V.passkey) {
+    const r = P.decodePasskey(bytes(v.payload));
+    check(`passkey ${v.name}`, hex(r.addr) === v.addr && r.passkey === v.passkey);
+  }
+  for (const v of V.pin) {
+    const r = P.decodePin(bytes(v.payload));
+    check(`pin ${v.name}`, hex(r.addr) === v.addr && r.pin === v.pin);
+  }
+  for (const v of V.device_state) {
+    const s = P.decodeDeviceState(bytes(v.payload));
+    check(`device_state ${v.name}`, hex(s.addr) === v.addr && s.state === v.state &&
+      s.status === v.status && s.slot === (v.slot === 255 ? null : v.slot));
+  }
+  for (const v of V.device_entry) {
+    const e = P.decodeDeviceEntry(bytes(v.payload));
+    check(`device_entry ${v.name}`, e.total === v.total && e.index === v.index && hex(e.addr) === v.addr &&
+      e.atype === v.atype && e.cod === v.cod && e.flags === v.flags && e.name === v.text &&
+      e.connected === Boolean(v.flags & 1) && e.slot === (v.slot === 255 ? null : v.slot));
+  }
+  check("device_entry past end", P.decodeDeviceEntry(new Uint8Array([0, 0])).addr === null);
+  for (const v of V.bt_requests) {
+    const req = bytes(v.request);
+    if (v.cmd === P.CMD.PAIR) {
+      const atype = req.length === 7 ? req[6] : null;
+      check(`bt ${v.name}`, hex(P.encodePair(P.parseAddr(P.formatAddr(req.subarray(0, 6))), atype)) === v.request);
+    } else if (v.cmd === P.CMD.FORGET && v.request !== "ffffffffffff") {
+      check(`bt ${v.name}`, hex(P.parseAddr(P.formatAddr(req))) === v.request);
+    }
+  }
+  for (const v of V.stats) {
+    const s = P.decodeStats(bytes(v.payload));
+    check(`stats ${v.name}`, eq([s.windowMs, s.loops, s.loopMaxUs, s.reportsIgnored, s.kbqMax, s.busyPct],
+      [v.window_ms, v.loops, v.loop_max_us, v.reports_ignored, v.kbq_max, v.busy_pct]) &&
+      eq(s.slots, v.slot.map((x) => [x.kind, x.reports])));
+  }
+  check("stats truncated", throwsKind(() => P.decodeStats(new Uint8Array(18)), "len"));
+  // Kinds, addresses, log assembly (as test_proto.py).
+  check("kinds", P.deviceKind(0, 0x002540) === "keyboard" && P.deviceKind(2, 0x3c1) === "keyboard" &&
+    P.deviceKind(1, 0x3c2) === "mouse" && P.deviceKind(1, 0) === "hid" &&
+    P.deviceKind(1, 0x00c0) === "other" && P.codKind(0x0005c0) === "keyboard+mouse");
+  for (const bad of ["DC:2C:26:A1:B2", "DC:2C:26:A1:B2:C3:00", "DC:2C:26:A1:B2:XX", "x"]) {
+    let threw = false;
+    try { P.parseAddr(bad); } catch { threw = true; }
+    check(`parseAddr rejects ${bad}`, threw);
+  }
+  const ev = (seq, text, more = false) => ({ type: P.TYPE_EVENT, cmd: P.EVT.LOG, seq,
+    payload: P.encodeLog(1, more, text) });
+  const a = new P.LogAssembler();
+  check("log join", a.feed(ev(0, "hello ", true)) === null && eq(a.feed(ev(1, "world")), [1, "hello world"]));
+  const b = new P.LogAssembler();
+  b.feed(ev(254, "a")); b.feed(ev(255, "b")); b.feed(ev(0, "c"));
+  check("log wrap", b.lost === 0);
+  b.feed(ev(3, "d"));
+  check("log gap", b.lost === 2);
+}
+
+const out = document.getElementById("result");
+try {
+  const V = await (await fetch("../../protocol/test_vectors.json")).json();
+  run(V);
+  out.textContent = failures.length ? `FAIL ${failures.length}/${count}\n${failures.join("\n")}`
+    : `PASS ${count}`;
+} catch (e) {
+  out.textContent = `FAIL exception: ${e}`;
+}

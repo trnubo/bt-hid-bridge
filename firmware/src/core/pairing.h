@@ -1,5 +1,7 @@
 // Discovery and pairing policy (SPEC §6.2, §6.4). One device at a time,
-// started explicitly from the config interface. The BTstack adapter runs the
+// started explicitly from the config interface, or from the BOOTSEL button
+// (auto mode: pair the first HID device found in pairing mode, Just Works,
+// since there is no screen for a passkey). The BTstack adapter runs the
 // actions through pairing_io_t and reports what happened back.
 #ifndef CORE_PAIRING_H
 #define CORE_PAIRING_H
@@ -16,6 +18,8 @@
 #define PAIRING_SEEN_MAX 16u
 // PAIR without an address type: use the one seen in the last scan, else Classic.
 #define PAIRING_ATYPE_AUTO 0xFFu
+// Button pairing: how long to look for a device in pairing mode.
+#define PAIRING_AUTO_SCAN_S 30u
 
 typedef enum {
     PAIRING_IDLE = 0,
@@ -42,17 +46,22 @@ typedef struct {
     bool (*connect)(const uint8_t addr[6], uint8_t atype); // start pairing + HID connection
     void (*cancel)(const uint8_t addr[6], uint8_t atype);  // gave up (timeout)
     void (*device_state)(const uint8_t addr[6], dev_state_t state, uint8_t status);
+    // Auto mode: claim no display/keyboard so devices pair with Just Works
+    // (true when it starts, false when it ends). Optional.
+    void (*set_just_works)(bool on);
 } pairing_io_t;
 
 typedef struct {
     uint8_t addr[6];
     uint8_t atype;  // bt_atype_t
     uint32_t cod;   // Classic: class of device; LE: appearance (0 = unknown)
+    bool discoverable; // in pairing mode (Classic inquiry: always; LE: AD flags)
     char name[BOND_NAME_MAX + 1u];
 } pairing_seen_t;
 
 typedef struct {
     pairing_state_t state;
+    bool auto_pair;            // button pairing: scan, then pair the first device found
     uint8_t target[6];
     uint8_t target_atype;
     uint32_t deadline_ms;      // pairing gives up
@@ -72,6 +81,9 @@ bool bt_cod_is_pointer_only(uint32_t cod);
 
 proto_st_t pairing_scan_start(pairing_t *p, uint8_t duration_s, uint32_t now_ms);
 proto_st_t pairing_scan_stop(pairing_t *p);
+// Button pairing: scans for PAIRING_AUTO_SCAN_S and pairs the first HID
+// device found in pairing mode (pairing_task picks it). BUSY while pairing.
+proto_st_t pairing_auto_start(pairing_t *p, uint32_t now_ms);
 // Classic inquiry result: returns true if it should be reported (HID, not
 // yet seen this scan, or now with a name). Remembers cod/name for pairing.
 bool pairing_scan_result(pairing_t *p, const uint8_t addr[6], uint32_t cod, const char *name);
@@ -85,7 +97,8 @@ bool pairing_scan_result_le(pairing_t *p, const uint8_t addr[6], uint8_t atype,
 proto_st_t pairing_pair(pairing_t *p, const uint8_t addr[6], uint8_t atype, uint32_t now_ms);
 // The HID connection to the target opened (status 0) or failed.
 void pairing_finished(pairing_t *p, const uint8_t addr[6], uint8_t status);
-// Ends the scan at its deadline and gives up pairing after PAIRING_TIMEOUT_MS.
+// Ends the scan at its deadline, starts an auto-mode pairing, and gives up
+// pairing after PAIRING_TIMEOUT_MS.
 void pairing_task(pairing_t *p, uint32_t now_ms);
 
 bool pairing_is_target(const pairing_t *p, const uint8_t addr[6]);

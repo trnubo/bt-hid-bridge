@@ -95,6 +95,16 @@ static void io_device_state(const uint8_t addr[6], dev_state_t state, uint8_t st
     bt_emit_device_state(addr, (uint8_t)state, status, 0xFF);
 }
 
+// Button pairing has no screen for a passkey: claim no display or keyboard,
+// so devices use Just Works. Read at the next pairing's IO capability
+// exchange, Classic and LE.
+static void io_set_just_works(bool on) {
+    gap_ssp_set_io_capability(on ? SSP_IO_CAPABILITY_NO_INPUT_NO_OUTPUT
+                                 : SSP_IO_CAPABILITY_DISPLAY_ONLY);
+    sm_set_io_capabilities(on ? IO_CAPABILITY_NO_INPUT_NO_OUTPUT : IO_CAPABILITY_DISPLAY_ONLY);
+    LOG_INFO("pairing: %s", on ? "button mode, Just Works" : "passkey display");
+}
+
 static const pairing_io_t k_pairing_io = {
     .start_scan = io_start_scan,
     .stop_scan = io_stop_scan,
@@ -102,6 +112,7 @@ static const pairing_io_t k_pairing_io = {
     .connect = io_connect,
     .cancel = io_cancel,
     .device_state = io_device_state,
+    .set_just_works = io_set_just_works,
 };
 
 // --- HCI / GAP events -----------------------------------------------------
@@ -263,10 +274,10 @@ void bt_init(hub_t *hub, const settings_t *settings, bt_event_fn emit) {
     gap_set_default_link_policy_settings(LM_LINK_POLICY_ENABLE_SNIFF_MODE |
                                          LM_LINK_POLICY_ENABLE_ROLE_SWITCH);
     hci_set_master_slave_policy(HCI_ROLE_MASTER);
-    // Pages we start (pairing, reconnect) give up after 2.56 s, not the
-    // default 5.12 s: while paging, the radio isn't page scanning, so other
-    // keyboards can't reconnect.
-    gap_set_page_timeout(0x1000);
+    // Reconnect pages give up after 2.56 s, not 5.12 s: while paging, the
+    // radio isn't page scanning, so other keyboards can't reconnect. Pairing
+    // connects switch to 5.12 s for their page (bt_classic_hid.c).
+    gap_set_page_timeout(BT_PAGE_TIMEOUT_RECONNECT);
     bt_apply_settings(settings);
     // Page scan on so bonded keyboards can reconnect; discoverable only
     // while pairing.
@@ -290,6 +301,22 @@ bt_state_t bt_state(void) {
 
 uint8_t bt_pairing_state(void) {
     return (uint8_t)bt_ctx.pairing.state;
+}
+
+static proto_st_t cmd_forget(const uint8_t addr[6]);
+
+bool bt_button_pair(void) {
+    if (bt_ctx.state != BT_STATE_WORKING) return false;
+    proto_st_t st = pairing_auto_start(&bt_ctx.pairing, bt_now_ms());
+    LOG_INFO("button: pairing the first device found in pairing mode (%s)",
+             st == PROTO_ST_OK ? "scanning 30 s" : "busy");
+    return st == PROTO_ST_OK;
+}
+
+void bt_button_forget_all(void) {
+    static const uint8_t all[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    LOG_INFO("button: forgetting all %u device(s)", bt_ctx.bonds.count);
+    (void)cmd_forget(all);
 }
 
 // --- cmd_bt_t ---------------------------------------------------------------

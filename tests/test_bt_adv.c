@@ -20,6 +20,23 @@ static void test_keyboard_advertisement(void) {
     TEST_ASSERT_EQUAL_HEX16(BT_APPEARANCE_KEYBOARD, a.appearance);
     TEST_ASSERT_EQUAL_STRING("MX Keys", a.name);
     TEST_ASSERT_TRUE(bt_adv_is_hid(&a));
+    TEST_ASSERT_TRUE(a.has_flags);
+    TEST_ASSERT_TRUE(bt_adv_is_discoverable(&a)); // 0x05: Limited Discoverable, no BR/EDR
+}
+
+static void test_discoverable_flags(void) {
+    bt_adv_t a = {0};
+    const uint8_t reconnect[] = {0x02, 0x01, 0x04, 0x03, 0x02, 0x12, 0x18}; // BR/EDR not supported only
+    TEST_ASSERT_TRUE(bt_adv_parse(reconnect, sizeof reconnect, &a));
+    TEST_ASSERT_FALSE(bt_adv_is_discoverable(&a));
+    bt_adv_t b = {0};
+    const uint8_t no_flags[] = {0x03, 0x02, 0x12, 0x18};
+    TEST_ASSERT_TRUE(bt_adv_parse(no_flags, sizeof no_flags, &b));
+    TEST_ASSERT_FALSE(bt_adv_is_discoverable(&b));
+    bt_adv_t c = {0};
+    const uint8_t general[] = {0x02, 0x01, 0x06};
+    TEST_ASSERT_TRUE(bt_adv_parse(general, sizeof general, &c));
+    TEST_ASSERT_TRUE(bt_adv_is_discoverable(&c));
 }
 
 static void test_name_from_scan_response_merges(void) {
@@ -94,6 +111,7 @@ static void test_name_truncated_and_cut_at_nul(void) {
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_keyboard_advertisement);
+    RUN_TEST(test_discoverable_flags);
     RUN_TEST(test_name_from_scan_response_merges);
     RUN_TEST(test_not_hid);
     RUN_TEST(test_hid_appearance_without_uuid);

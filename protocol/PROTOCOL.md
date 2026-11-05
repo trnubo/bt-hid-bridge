@@ -99,7 +99,9 @@ connected, LIST_DEVICES) by its identity address, which can differ.
 Commands with no request payload reject a non-empty one with BAD_LENGTH.
 
 Log subscription is cleared on USB unmount or re-enumeration; the host must
-subscribe again.
+subscribe again. It is one flag for the whole device, shared by every host
+client (bridgectl, the web page), so clients don't unsubscribe when they stop
+listening: that would stop the others.
 
 ### Info
 

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bluetooth Bridge</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <h1>Bluetooth Bridge</h1>
+    <div class="conn">
+      <span id="conn-state" class="pill pill-off">Not connected</span>
+      <button id="connect" class="primary">Connect</button>
+      <button id="disconnect" hidden>Disconnect</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="unsupported" class="card warn" hidden>
+    <h2>This browser can't talk to the bridge</h2>
+    <p>The page uses WebHID, which Chrome, Edge and other Chromium browsers have
+      (desktop, not iOS). Firefox and Safari don't. <code>bridgectl</code> does
+      everything this page does from a terminal.</p>
+  </section>
+
+  <section id="intro" class="card">
+    <h2>Connect the bridge</h2>
+    <p>Plug the bridge into this computer, press <strong>Connect</strong> and pick
+      <em>Bluetooth Bridge</em>. The browser remembers it for next time.</p>
+    <p class="muted">Linux: the browser needs the same udev rule as
+      <code>bridgectl</code> (see the README). Open this page from
+      <code>http://localhost</code> or HTTPS: WebHID doesn't work from a plain
+      file.</p>
+  </section>
+
+  <div id="app" hidden>
+    <p id="proto-warn" class="banner warn" hidden></p>
+    <p id="error" class="banner error" hidden></p>
+
+    <div class="grid">
+      <section class="card span2" id="pair-card">
+        <div class="card-head">
+          <h2>Pair a device</h2>
+          <div class="row">
+            <label class="inline">Scan for
+              <select id="scan-secs">
+                <option value="10">10 s</option>
+                <option value="20" selected>20 s</option>
+                <option value="30">30 s</option>
+                <option value="60">60 s</option>
+              </select>
+            </label>
+            <button id="scan" class="primary">Scan</button>
+            <button id="scan-stop" hidden>Stop</button>
+          </div>
+        </div>
+        <p class="muted">Put the keyboard or mouse in pairing mode first (usually a
+          long press on its Bluetooth or power button). Only keyboards, mice and other
+          HID devices are listed.</p>
+        <div id="pair-progress" class="pair-progress" hidden>
+          <div id="pair-title" class="pair-title"></div>
+          <div id="pair-code" class="pair-code" hidden></div>
+          <div id="pair-hint" class="muted"></div>
+        </div>
+        <div class="table-wrap">
+          <table id="scan-table" class="list" hidden>
+            <thead><tr><th>Name</th><th>Type</th><th>Address</th><th>Signal</th><th></th></tr></thead>
+            <tbody id="scan-results"></tbody>
+          </table>
+        </div>
+        <p id="scan-empty" class="muted" hidden>Nothing found yet.</p>
+        <details class="manual">
+          <summary>Pair by address</summary>
+          <form id="manual-pair" class="row">
+            <input id="manual-addr" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off" spellcheck="false">
+            <select id="manual-type">
+              <option value="">type from last scan</option>
+              <option value="0">Bluetooth Classic</option>
+              <option value="1">BLE public</option>
+              <option value="2">BLE random</option>
+            </select>
+            <button type="submit">Pair</button>
+          </form>
+        </details>
+      </section>
+
+      <section class="card span2">
+        <div class="card-head">
+          <h2>Paired devices</h2>
+          <button id="forget-all" class="danger-quiet">Forget all…</button>
+        </div>
+        <div class="table-wrap">
+          <table class="list">
+            <thead><tr><th>Name</th><th>Type</th><th>State</th><th>Address</th><th></th></tr></thead>
+            <tbody id="devices"></tbody>
+          </table>
+        </div>
+        <p id="devices-empty" class="muted" hidden>No paired devices yet.</p>
+      </section>
+
+      <section class="card">
+        <h2>Bridge</h2>
+        <dl class="kv" id="info"></dl>
+        <dl class="kv" id="status"></dl>
+        <div class="row">
+          <button id="reboot">Restart</button>
+          <button id="bootsel">Restart into bootloader…</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Settings</h2>
+        <form id="settings" class="settings"></form>
+        <p class="muted">Changes are saved on the bridge straight away.</p>
+      </section>
+
+      <section class="card span2">
+        <div class="card-head">
+          <h2>Log</h2>
+          <div class="row">
+            <label class="inline" title="Unticking pauses this page only; other tools keep receiving the log"><input type="checkbox" id="log-on"> Stream</label>
+            <label class="inline">Show
+              <select id="log-filter">
+                <option value="0">debug and up</option>
+                <option value="1" selected>info and up</option>
+                <option value="2">warnings and errors</option>
+                <option value="3">errors</option>
+              </select>
+            </label>
+            <label class="inline"><input type="checkbox" id="log-follow" checked> Follow</label>
+            <button id="log-save">Save…</button>
+            <button id="log-clear">Clear</button>
+          </div>
+        </div>
+        <pre id="log" class="log" aria-live="off"></pre>
+        <p id="log-lost" class="muted" hidden></p>
+      </section>
+
+      <section class="card span2">
+        <h2>Without a computer</h2>
+        <p>Hold the bridge's <strong>BOOTSEL</strong> button and watch its LED, then let go:</p>
+        <ul class="howto">
+          <li><span class="led led-on"></span> LED on: let go now and nothing happens.</li>
+          <li><span class="led led-slow"></span> After 5 s, slow blink: let go to <strong>pair</strong>
+            the first keyboard or mouse in pairing mode (within 30 s; no passkey).</li>
+          <li><span class="led led-fast"></span> After 25 s, fast blink: let go to
+            <strong>forget every paired device</strong>.</li>
+          <li><span class="led led-off"></span> After 40 s, off: cancelled.</li>
+        </ul>
+        <p class="muted">The LED blinks once a second while pairing, and flashes
+          briefly once a second when idle.</p>
+      </section>
+    </div>
+  </div>
+</main>
+</body>
+</html>

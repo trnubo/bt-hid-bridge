@@ -30,6 +30,11 @@ void bt_apply_settings(const settings_t *settings);
 bt_state_t bt_state(void);
 uint8_t bt_pairing_state(void);
 
+// BOOTSEL button controls (M7): pair the first HID device found in pairing
+// mode (Just Works); forget every bond.
+bool bt_button_pair(void);
+void bt_button_forget_all(void);
+
 // hub_io_t.set_device_leds for Bluetooth slots.
 void bt_set_device_leds(uint8_t slot, uint8_t leds);
 

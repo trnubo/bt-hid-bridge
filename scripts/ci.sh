@@ -46,6 +46,19 @@ done
 step "bridgectl tests"
 "$venv/bin/python" -m pytest -q tools/bridgectl/tests
 
+step "web page codec (headless Chromium, shared vectors)"
+browser=$(command -v chromium-browser || command -v chromium || command -v google-chrome || true)
+if [[ -n $browser ]]; then
+    result=$(timeout 120 "$browser" --headless=new --no-sandbox --disable-gpu \
+        --allow-file-access-from-files --virtual-time-budget=10000 \
+        --dump-dom "file://$root/web/tests/test.html" 2>/dev/null |
+        sed -n 's/.*<pre id="result">\([^<]*\).*/\1/p')
+    echo "${result:-no result}"
+    [[ $result == PASS* ]] || { echo "web codec tests failed (open web/tests/test.html)"; exit 1; }
+else
+    echo "no Chromium found: web codec tests skipped"
+fi
+
 step "cppcheck"
 cppcheck --quiet --enable=warning,style,performance,portability --std=c11 \
     --error-exitcode=1 --inline-suppr --suppress=missingIncludeSystem \

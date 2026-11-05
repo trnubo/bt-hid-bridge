@@ -9,6 +9,8 @@ static uint8_t last_atype;
 static bool discoverable, inquiry_ok, connect_ok;
 static uint8_t last_state, last_status;
 static uint8_t last_addr[6];
+static int just_works_calls;
+static bool just_works;
 
 static const uint8_t A[6] = {0xDC, 0x2C, 0x26, 0xA1, 0xB2, 0xC3};
 static const uint8_t B[6] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55};
@@ -43,14 +45,22 @@ static void io_state(const uint8_t a[6], dev_state_t st, uint8_t status) {
     last_status = status;
 }
 
+static void io_just_works(bool on) {
+    just_works = on;
+    just_works_calls++;
+}
+
 void setUp(void) {
-    const pairing_io_t io = {io_inquiry, io_stop, io_disc, io_connect, io_cancel, io_state};
+    const pairing_io_t io = {io_inquiry, io_stop,  io_disc,      io_connect,
+                             io_cancel,  io_state, io_just_works};
     pairing_init(&p, &io);
     inquiries = stops = connects = cancels = 0;
     last_atype = 0xEE;
     discoverable = false;
     inquiry_ok = connect_ok = true;
     last_state = last_status = 0;
+    just_works = false;
+    just_works_calls = 0;
 }
 
 void tearDown(void) {
@@ -220,6 +230,72 @@ static void test_accept_incoming_policy(void) {
     TEST_ASSERT_FALSE(pairing_accept_incoming(&p, B, false));
 }
 
+// --- button pairing (auto mode) -------------------------------------------------
+
+static void test_auto_pairs_first_device_found(void) {
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_auto_start(&p, 0));
+    TEST_ASSERT_TRUE(just_works);
+    TEST_ASSERT_EQUAL(PAIRING_SCANNING, p.state);
+    pairing_task(&p, 1000);
+    TEST_ASSERT_EQUAL(0, connects); // nothing seen yet
+    TEST_ASSERT_TRUE(pairing_scan_result(&p, A, COD_KEYBOARD, "K"));
+    TEST_ASSERT_TRUE(pairing_scan_result(&p, B, COD_KEYBOARD, "K2"));
+    pairing_task(&p, 1100);
+    TEST_ASSERT_EQUAL(1, connects);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(A, last_addr, 6);
+    TEST_ASSERT_EQUAL(PAIRING_CONNECTING, p.state);
+    TEST_ASSERT_TRUE(just_works); // until the pairing ends
+    pairing_finished(&p, A, 0);
+    TEST_ASSERT_FALSE(just_works);
+    TEST_ASSERT_EQUAL(PAIRING_IDLE, p.state);
+    TEST_ASSERT_EQUAL(DEV_STATE_PAIRED, last_state);
+}
+
+// A bonded BLE mouse advertising to reconnect (no discoverable flag) is not
+// picked; a BLE keyboard in pairing mode is.
+static void test_auto_skips_le_not_discoverable(void) {
+    pairing_auto_start(&p, 0);
+    bt_adv_t reconnecting = {.has_hid_uuid = true, .has_flags = true, .flags = 0x04};
+    TEST_ASSERT_TRUE(pairing_scan_result_le(&p, A, BT_ATYPE_LE_RANDOM, &reconnecting));
+    pairing_task(&p, 100);
+    TEST_ASSERT_EQUAL(0, connects);
+    bt_adv_t pairing_mode = {.has_hid_uuid = true, .has_flags = true, .flags = 0x05};
+    TEST_ASSERT_TRUE(pairing_scan_result_le(&p, B, BT_ATYPE_LE_PUBLIC, &pairing_mode));
+    pairing_task(&p, 200);
+    TEST_ASSERT_EQUAL(1, connects);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(B, last_addr, 6);
+    TEST_ASSERT_EQUAL(BT_ATYPE_LE_PUBLIC, last_atype);
+}
+
+static void test_auto_nothing_found(void) {
+    pairing_auto_start(&p, 0);
+    pairing_task(&p, PAIRING_AUTO_SCAN_S * 1000u);
+    TEST_ASSERT_EQUAL(PAIRING_IDLE, p.state);
+    TEST_ASSERT_EQUAL(DEV_STATE_SCAN_COMPLETE, last_state);
+    TEST_ASSERT_FALSE(just_works);
+    TEST_ASSERT_EQUAL(0, connects);
+}
+
+// A manual scan or PAIR during a button scan goes back to normal pairing.
+static void test_manual_overrides_auto(void) {
+    pairing_auto_start(&p, 0);
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_scan_start(&p, 10, 10));
+    TEST_ASSERT_FALSE(just_works);
+    TEST_ASSERT_FALSE(p.auto_pair);
+    pairing_scan_result(&p, A, COD_KEYBOARD, "K");
+    pairing_task(&p, 20);
+    TEST_ASSERT_EQUAL(0, connects); // manual scans never pair by themselves
+    pairing_auto_start(&p, 30);
+    TEST_ASSERT_EQUAL(PROTO_ST_OK, pairing_pair(&p, B, BT_ATYPE_CLASSIC, 40));
+    TEST_ASSERT_FALSE(just_works);
+}
+
+static void test_auto_busy_while_pairing(void) {
+    pairing_pair(&p, A, BT_ATYPE_CLASSIC, 0);
+    TEST_ASSERT_EQUAL(PROTO_ST_BUSY, pairing_auto_start(&p, 10));
+    TEST_ASSERT_FALSE(just_works);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_cod_filter);
@@ -234,5 +310,10 @@ int main(void) {
     RUN_TEST(test_le_scan_results);
     RUN_TEST(test_pair_address_type);
     RUN_TEST(test_accept_incoming_policy);
+    RUN_TEST(test_auto_pairs_first_device_found);
+    RUN_TEST(test_auto_skips_le_not_discoverable);
+    RUN_TEST(test_auto_nothing_found);
+    RUN_TEST(test_manual_overrides_auto);
+    RUN_TEST(test_auto_busy_while_pairing);
     return UNITY_END();
 }

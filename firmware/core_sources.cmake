@@ -6,6 +6,7 @@ set(BRIDGE_CORE_SOURCES
     ${BRIDGE_CORE_DIR}/bt_adv.c
     ${BRIDGE_CORE_DIR}/bt_conn.c
     ${BRIDGE_CORE_DIR}/bt_report.c
+    ${BRIDGE_CORE_DIR}/button.c
     ${BRIDGE_CORE_DIR}/cmd.c
     ${BRIDGE_CORE_DIR}/devices.c
     ${BRIDGE_CORE_DIR}/frame_queue.c
@@ -15,6 +16,7 @@ set(BRIDGE_CORE_SOURCES
     ${BRIDGE_CORE_DIR}/hub.c
     ${BRIDGE_CORE_DIR}/inject.c
     ${BRIDGE_CORE_DIR}/kb_merge.c
+    ${BRIDGE_CORE_DIR}/led_pattern.c
     ${BRIDGE_CORE_DIR}/leds.c
     ${BRIDGE_CORE_DIR}/log.c
     ${BRIDGE_CORE_DIR}/log_stream.c

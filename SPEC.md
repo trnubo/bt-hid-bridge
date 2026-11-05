@@ -228,6 +228,8 @@ picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
 - For bonded devices that do not reconnect on their own, the bridge pages them with backoff (core/reconnect.c, setting `classic_reconnect`): after boot or a link loss, a 3 s grace period for the device to come back itself, then pages one device at a time, backoff 1 s doubling to 60 s, for at most 5 minutes (a switched-off keyboard isn't paged forever). Pages time out after 2.56 s (not 5.12 s), since the radio doesn't page scan while paging.
 - BLE: the bridge is always the central and never advertises. Bonded BLE devices are kept in the controller's filter accept list and the bridge connects whenever one of them advertises. Devices using resolvable private addresses need the controller's address resolution (BTstack `ENABLE_LE_PRIVACY_ADDRESS_RESOLUTION`; used when the controller supports it). This background connect is paused while a pairing scan or pairing connect runs (one outgoing LE connection at a time in BTstack), and while the device table is full (a refused device would advertise again at once: a connect/refuse loop); it resumes when a slot frees.
 - `PAIR` always pairs afresh, deleting any old keys for that address first (a reset keyboard has lost its half).
+- Classic outgoing connects are serialized: BTstack's HID host runs one SDP query at a time through one shared request, and a report-mode connect issued while another connection's query is queued is never started and can't be cancelled (that address is then refused until reboot; seen in M7). A pairing connect waits until no connection is in its SDP stage (an outgoing connect not yet open, or a connection waiting for its descriptor), and reconnect pages hold off likewise.
+- Pairing connects page with the default 5.12 s timeout; background reconnect pages keep 2.56 s (a device just switched on to pair can answer late; M7 saw a 2.56 s page time out).
 - Reconnect latency (keypress on an idle keyboard → key typed) is a key metric, measured in M5. The firmware logs `latency: slot N first report X ms after first contact (HID open at Y ms)`, from the incoming connection request (or our page / LE connection) to the first input report.
 - The main loop sleeps (WFE via `cyw43_arch_wait_for_work_until`, 1 ms timeout) when there is no work; Bluetooth work wakes it at once, USB events wait at most 1 ms.
 
@@ -362,8 +364,8 @@ Each milestone ends with: CI green, `docs/hw-tests/Mx.md` written, human hardwar
 - **Acceptance:** media keys work from Classic and BLE keyboards; a Classic and a BLE mouse move the cursor and click.
 
 ### M7: WebHID page and offline controls
-- Static web page (Chromium WebHID) implementing the same protocol: status, scan/pair with passkey display, forget, settings, logs.
-- Proposed: a button fallback for machines without a browser (e.g. long-press BOOTSEL to enter pairing for the first HID device found; longer press to forget all bonds). Confirm with the human before building.
+- Static web page (Chromium WebHID) implementing the same protocol: status, scan/pair with passkey display, forget, settings, logs. Plain HTML/CSS/JS in `web/`, no dependencies (works offline from `http://localhost`); its codec is tested against `protocol/test_vectors.json` in headless Chromium (CI).
+- BOOTSEL button fallback (agreed with the human): actions on release, the status LED shows what a release would do. Under 5 s: nothing (LED on). 5–25 s: pair the first HID device found in pairing mode within 30 s (LED slow blink). 25–40 s: forget all bonds (LED fast blink; on for 2 s when done). Over 40 s: cancelled (LED off). Button pairing uses Just Works (IO capability NoInputNoOutput for that pairing only), since there's no screen for a passkey; BLE devices count only if their advertisement has a discoverable flag, so a bonded device advertising to reconnect isn't picked. The LED blinks at 1 Hz while any pairing runs. BOOTSEL is read every 20 ms from RAM (it shares the flash chip-select; ~50 µs with interrupts off).
 - **Acceptance:** full pairing flow works from the web page with no CLI.
 
 ### M8: Device battery levels
@@ -373,6 +375,10 @@ Each milestone ends with: CI green, `docs/hw-tests/Mx.md` written, human hardwar
 - Protocol: battery level per device in `LIST_DEVICES` (or a new command), plus a `DEVICE_STATE`-style event when it changes; `bridgectl devices` shows it; the WebHID page shows it per device, with a low-battery warning.
 - Never invent a level: only what the device reports, with when it was last reported.
 - **Acceptance:** the Apple Magic Keyboard (Classic) and a BLE device show battery levels in the CLI and the web page that match what macOS or the device itself reports, within a few percent; a device without battery reporting shows "unknown".
+- Also in M8 (added after M7 started):
+  - **Investigate renaming Apple devices.** Apple keyboards and mice carry the name the last Mac gave them (e.g. "variley's Magic Keyboard"). Find out whether the device's own name can be changed without a Mac (macOS does it over Bluetooth; how is to be determined), and otherwise offer a name stored on the bridge (an alias in the bond record, shown by the CLI and web page). Report findings and a recommendation before building.
+  - **Investigate Magic Mouse gestures.** Without its multitouch mode the Magic Mouse only moves and clicks (M6). Linux's hid-magicmouse enables that mode with a feature report and turns the touch reports into scrolling (and more). Find out what it takes on the bridge (enable report, touch report layout, scroll from touch motion, momentum), how it maps onto the USB mouse (wheel/pan, possibly high-resolution scroll, see Deferred in §2), and its cost; recommend scope before building.
+  - **Test the Keychron K10 Pro's media keys** in report protocol (M6 couldn't: it was in use elsewhere). Unlike Apple keyboards it sends real consumer usages (QMK-style descriptor, likely an NKRO bitmap too), so it exercises the non-Apple media path from a Classic keyboard. Record its descriptor and results in docs/hw-tests.
 
 ## 10. Embedded coding rules
 

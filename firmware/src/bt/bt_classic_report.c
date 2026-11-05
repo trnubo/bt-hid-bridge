@@ -48,7 +48,9 @@ void bt_log_layout(const char *who, uint8_t slot, const hid_layout_t *l, unsigne
 void classic_on_descriptor(const uint8_t *packet) {
     bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, false,
                                   hid_subevent_descriptor_available_get_hid_cid(packet));
-    if (c == NULL || !bt_ctx.settings->report_protocol) return;
+    if (c == NULL) return;
+    c->awaiting_descriptor = false;
+    if (!bt_ctx.settings->report_protocol) return;
     uint8_t status = hid_subevent_descriptor_available_get_status(packet);
     const uint8_t *d = hid_descriptor_storage_get_descriptor_data(c->cid);
     uint16_t len = hid_descriptor_storage_get_descriptor_len(c->cid);

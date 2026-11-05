@@ -21,6 +21,13 @@ typedef struct {
 
 extern bt_ctx_t bt_ctx;
 
+// Page timeouts (0.625 ms slots): background reconnect pages give up fast
+// (the radio doesn't page scan while paging); a pairing connect waits the
+// full default for a device that has just been switched on (M7: one button
+// pairing failed with page timeout 0x04 at 2.56 s).
+#define BT_PAGE_TIMEOUT_RECONNECT 0x1000u // 2.56 s
+#define BT_PAGE_TIMEOUT_PAIRING 0x2000u   // 5.12 s
+
 uint32_t bt_now_ms(void);
 // First input report on a connection: logs the reconnect latency once.
 void bt_note_first_report(bt_conn_t *c);

@@ -111,11 +111,9 @@ def cmd_logs(c: Client, args) -> int:
             raise
         print(f"[{e}]", flush=True)  # e.g. the bridge rebooted: not an error
         return 0
-    # The subscription is device-wide: this also stops other `logs` clients.
-    try:
-        c.subscribe_logs(False)
-    except (DeviceError, TimeoutError_, OSError):
-        pass
+    # The subscription is device-wide, so leave it on: turning it off would
+    # also stop the web page or another `logs` running alongside. The bridge
+    # clears it on USB reset, and unread log events cost nothing.
     return 0
 
 

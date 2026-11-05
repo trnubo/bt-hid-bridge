@@ -29,6 +29,7 @@ typedef struct {
     // keyboard reports go through the boot heuristics.
     bool report_mode;
     bool want_boot;        // SET_PROTOCOL(boot) still to send (channel was busy)
+    bool awaiting_descriptor; // Classic: SDP query for the descriptor not done yet
     bool boot_fallback;    // BLE: report mode was tried and was unusable
     hid_dev_t hid;
     uint8_t raw_logged;    // first input reports logged for diagnosis
