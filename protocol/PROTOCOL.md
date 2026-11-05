@@ -1,7 +1,9 @@
 # Config protocol
 
-Version **6**.
+Version **7**.
 
+Changes from 6: the device entry gained battery level and age before the name
+(name moves to offset 17) and flag bit 7 (charging); BATTERY event (0x06).
 Changes from 5: settings 7 `report_protocol` and 8 `apple_fn_mode`; device
 entry flags gained bit 1 (report protocol) and bits 2..6 (what the device's
 descriptor provides).
@@ -145,9 +147,12 @@ Reset reasons: 0 unknown, 1 power-on, 2 brown-out, 3 run-pin, 4 debugger,
 
 ### Device entry (LIST_DEVICES)
 
-`[total][index][addr 6][atype][class u24][flags][slot, 0xFF = none][name...]`;
+`[total][index][addr 6][atype][class u24][flags][slot, 0xFF = none][battery u8][battery_age u16][name...]`;
 class: Classic class of device, or BLE GAP appearance (0 = unknown). Name up
-to 24 bytes. Flags:
+to 24 bytes. battery: percent 0..100 as the device last reported it, 0xFF =
+never reported; for a device that isn't connected, its last report before
+it disconnected (kept in RAM until the bridge restarts). battery_age: seconds
+since that report (saturates at 65534), 0xFFFF = never. Flags:
 
 | Bit | Meaning |
 | --- | --- |
@@ -158,6 +163,7 @@ to 24 bytes. Flags:
 | 4 | mouse (buttons, X/Y) |
 | 5 | Apple Fn key (F-row translated, setting 8) |
 | 6 | keyboard LEDs (output report) |
+| 7 | battery charging (with a known battery level) |
 
 ### Stats (GET_STATS)
 
@@ -228,6 +234,7 @@ isn't a virtual device, or a zero delay.
 | 0x03 | PAIRING_PASSKEY | `[addr 6][passkey u32]`: the user types it (6 digits, leading zeros) on the keyboard, then Enter |
 | 0x04 | PAIRING_PIN | `[addr 6][pin ascii]`: legacy pairing; the user types the PIN then Enter |
 | 0x05 | DEVICE_STATE | `[addr 6][state][status][slot, 0xFF = none]`. State: 1 pairing, 2 paired, 3 connected, 4 disconnected, 5 failed (status = HCI error code), 6 forgotten, 7 scan complete (addr zero) |
+| 0x06 | BATTERY | `[addr 6][level u8, percent][flags u8: bit 0 charging]`: a connected device reported a new battery level or charging state (or its first). Sources: HID battery fields in its report descriptor (Absolute State Of Charge 0x85:0x65 is already percent; Battery Strength 0x06:0x20 is scaled over its logical range), or the BLE Battery Service. Never estimated |
 
 **LOG**: one log line, UTF-8, no trailing newline. Lines longer than 57 bytes
 are split across consecutive events; every chunk except the last has flag

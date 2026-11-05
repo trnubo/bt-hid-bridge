@@ -89,6 +89,28 @@ def cmd_forget(c, args) -> int:
     return 0
 
 
+def _ago(s: int) -> str:
+    if s < 120:
+        return f"{s} s"
+    if s < 7200:
+        return f"{s // 60} min"
+    return f"{s // 3600} h"
+
+
+def battery_text(e) -> str:
+    """'battery 51%', with charging / low / how old, or '' if never reported."""
+    if e.battery is None:
+        return "battery unknown" if e.connected else ""
+    parts = [f"battery {e.battery}%"]
+    if e.charging:
+        parts.append("charging")
+    elif e.battery <= 15:
+        parts.append("LOW")
+    if e.battery_age_s is not None and (not e.connected or e.battery_age_s >= 600):
+        parts.append(f"reported {_ago(e.battery_age_s)} ago")
+    return ", ".join(parts)
+
+
 def cmd_devices(c, args) -> int:
     entries = c.list_devices()
     if args.json:
@@ -96,7 +118,9 @@ def cmd_devices(c, args) -> int:
         print(json.dumps([{"address": proto.format_addr(e.addr), "type": proto.atype_name(e.atype),
                            "name": e.name, "kind": e.kind, "connected": e.connected,
                            "slot": e.slot, "protocol": e.protocol or None,
-                           "provides": e.caps} for e in entries], indent=2))
+                           "provides": e.caps, "battery": e.battery,
+                           "battery_age_s": e.battery_age_s, "charging": e.charging}
+                          for e in entries], indent=2))
         return 0
     if not entries:
         print("No paired devices. Use `bridgectl scan` then `bridgectl pair <address>`.")
@@ -108,6 +132,9 @@ def cmd_devices(c, args) -> int:
         if e.connected:
             what = f" ({', '.join(e.caps)})" if e.caps else ""
             print(f"{'':19}{e.protocol} protocol{what}")
+        bat = battery_text(e)
+        if bat:
+            print(f"{'':19}{bat}")
     return 0
 
 

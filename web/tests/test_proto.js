@@ -87,7 +87,14 @@ function run(V) {
     const e = P.decodeDeviceEntry(bytes(v.payload));
     check(`device_entry ${v.name}`, e.total === v.total && e.index === v.index && hex(e.addr) === v.addr &&
       e.atype === v.atype && e.cod === v.cod && e.flags === v.flags && e.name === v.text &&
-      e.connected === Boolean(v.flags & 1) && e.slot === (v.slot === 255 ? null : v.slot));
+      e.connected === Boolean(v.flags & 1) && e.slot === (v.slot === 255 ? null : v.slot) &&
+      e.battery === (v.battery === 255 ? null : v.battery) &&
+      e.batteryAgeS === (v.battery_age === 65535 ? null : v.battery_age) &&
+      e.charging === (e.battery !== null && Boolean(v.flags & 0x80)));
+  }
+  for (const v of V.battery) {
+    const b = P.decodeBattery(bytes(v.payload));
+    check(`battery ${v.name}`, hex(b.addr) === v.addr && b.level === v.level && b.charging === v.charging);
   }
   check("device_entry past end", P.decodeDeviceEntry(new Uint8Array([0, 0])).addr === null);
   for (const v of V.bt_requests) {

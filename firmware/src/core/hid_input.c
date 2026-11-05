@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "core/battery.h"
+
 #define USAGE_FIRST_ERROR 0x01u // ErrorRollOver, POSTFail, ErrorUndefined
 #define USAGE_LAST_ERROR 0x03u
 #define USAGE_FIRST_MODIFIER 0xE0u
@@ -78,6 +80,11 @@ static void decode_field(const hid_field_t *f, const uint8_t *body, size_t len, 
         case HID_F_WHEEL: o->wheel = clamp8(v); break;
         case HID_F_PAN: o->pan = clamp8(v); break;
         case HID_F_APPLE_FN: o->fn = v != 0; break;
+        case HID_F_BATTERY_PCT:
+        case HID_F_BATTERY_SCALED:
+            o->battery = battery_percent(v, f->lmin, f->lmax, f->kind == HID_F_BATTERY_PCT);
+            break;
+        case HID_F_CHARGING: o->charging = v != 0; break;
         default: break;
         }
     }
@@ -90,6 +97,9 @@ static uint8_t part_of(uint8_t kind) {
     case HID_F_APPLE_FN: return HID_IN_KEYBOARD;
     case HID_F_CONSUMER_BIT:
     case HID_F_CONSUMER_ARRAY: return HID_IN_CONSUMER;
+    case HID_F_BATTERY_PCT:
+    case HID_F_BATTERY_SCALED:
+    case HID_F_CHARGING: return HID_IN_BATTERY;
     default: return HID_IN_MOUSE;
     }
 }
@@ -97,6 +107,7 @@ static uint8_t part_of(uint8_t kind) {
 bool hid_input_decode(const hid_layout_t *l, uint8_t service, uint8_t report_id,
                       const uint8_t *body, size_t len, hid_input_t *out) {
     memset(out, 0, sizeof *out);
+    out->battery = BATTERY_UNKNOWN;
     for (uint8_t i = 0; i < l->n_fields && i < HID_FIELDS_MAX; i++) {
         const hid_field_t *f = &l->field[i];
         if (f->service != service || (l->uses_ids && f->report_id != report_id)) continue;

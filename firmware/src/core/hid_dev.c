@@ -11,6 +11,7 @@ void hid_dev_init(hid_dev_t *d) {
     memset(d, 0, sizeof *d);
     hid_layout_init(&d->layout);
     apple_fn_init(&d->fn);
+    battery_init(&d->battery);
 }
 
 // Snapshot for (service, id): the matching one, else a free one, else the
@@ -85,13 +86,22 @@ static uint16_t merged_consumer(const hid_dev_t *d, uint8_t service, uint8_t id)
     return 0;
 }
 
-bool hid_dev_report(hid_dev_t *d, hub_t *h, uint8_t slot, uint8_t service, uint8_t report_id,
-                    const uint8_t *body, size_t len, uint32_t now_ms) {
+void hid_dev_battery(hid_dev_t *d, uint8_t level, bool charging, uint32_t now_ms) {
+    if (battery_update(&d->battery, level, charging, now_ms)) d->battery_dirty = true;
+}
+
+hid_dev_result_t hid_dev_report(hid_dev_t *d, hub_t *h, uint8_t slot, uint8_t service,
+                                uint8_t report_id, const uint8_t *body, size_t len,
+                                uint32_t now_ms) {
     hid_input_t in;
     if (!hid_input_decode(&d->layout, service, report_id, body, len, &in)) {
         hub_report_ignored(h);
-        return false;
+        return HID_DEV_IGNORED;
     }
+    if ((in.parts & HID_IN_BATTERY) && in.battery != BATTERY_UNKNOWN) {
+        hid_dev_battery(d, in.battery, in.charging, now_ms);
+    }
+    if ((in.parts & (uint8_t)~HID_IN_BATTERY) == 0u) return HID_DEV_STATUS;
     hub_input_t out = {0};
     uint8_t keys[KEYS_MAX];
     uint16_t fn_consumer = 0;
@@ -132,7 +142,7 @@ bool hid_dev_report(hid_dev_t *d, hub_t *h, uint8_t slot, uint8_t service, uint8
         out.wheel = in.wheel;
         out.pan = in.pan;
     }
-    return hub_input(h, slot, &out, now_ms);
+    return hub_input(h, slot, &out, now_ms) ? HID_DEV_INPUT : HID_DEV_IGNORED;
 }
 
 size_t hid_dev_led_report(const hid_dev_t *d, uint8_t leds, uint8_t *out, size_t cap) {

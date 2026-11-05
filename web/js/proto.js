@@ -3,7 +3,7 @@
 // protocol/PROTOCOL.md. Tested against protocol/test_vectors.json
 // (web/tests/test.html).
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 export const FRAME_SIZE = 64;
 export const HEADER_SIZE = 5;
 export const PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE;
@@ -40,6 +40,7 @@ export const EVT = {
   PAIRING_PASSKEY: 0x03,
   PAIRING_PIN: 0x04,
   DEVICE_STATE: 0x05,
+  BATTERY: 0x06,
 };
 
 export const STATUS_NAMES = {
@@ -287,21 +288,34 @@ export const DEVICE_CONNECTED = 0x01;
 export const DEVICE_REPORT_PROTOCOL = 0x02;
 export const DEVICE_CAPS = { 0x04: "keyboard", 0x08: "media", 0x10: "mouse", 0x20: "apple-fn",
   0x40: "leds" };
+export const DEVICE_CHARGING = 0x80;
+export const BATTERY_UNKNOWN = 0xff;
+export const BATTERY_AGE_UNKNOWN = 0xffff;
+export const BATTERY_LOW = 15; // percent: warn at or below
 
 export function decodeDeviceEntry(p) {
   if (p.length < 2) throw new DecodeError("len", "LIST_DEVICES response too short");
   if (p.length === 2) return { total: p[0], index: p[1], addr: null };
-  if (p.length < 14) throw new DecodeError("len", "LIST_DEVICES entry too short");
+  if (p.length < 17) throw new DecodeError("len", "LIST_DEVICES entry too short");
   const atype = p[8], cod = u24(p, 9), flags = p[12];
   const connected = (flags & DEVICE_CONNECTED) !== 0;
   const report = (flags & DEVICE_REPORT_PROTOCOL) !== 0;
+  const battery = p[14] === BATTERY_UNKNOWN ? null : p[14];
+  const age = u16(p, 15);
   return {
     total: p[0], index: p[1], addr: p.slice(2, 8), atype, cod, flags,
-    slot: p[13] === 0xff ? null : p[13], name: utf8(p.subarray(14)),
+    slot: p[13] === 0xff ? null : p[13], name: utf8(p.subarray(17)),
+    battery, batteryAgeS: age === BATTERY_AGE_UNKNOWN ? null : age,
+    charging: battery !== null && (flags & DEVICE_CHARGING) !== 0,
     kind: deviceKind(atype, cod), connected,
     protocol: connected ? (report ? "report" : "boot") : "",
     caps: report ? Object.entries(DEVICE_CAPS).filter(([b]) => flags & b).map(([, n]) => n) : [],
   };
+}
+
+export function decodeBattery(p) {
+  if (p.length < 8) throw new DecodeError("len", "BATTERY event too short");
+  return { addr: p.slice(0, 6), level: p[6], charging: (p[7] & 1) !== 0 };
 }
 
 export function encodePair(addr, atype = null) {

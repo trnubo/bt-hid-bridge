@@ -30,6 +30,9 @@ typedef struct {
     bool report_mode;
     bool want_boot;        // SET_PROTOCOL(boot) still to send (channel was busy)
     bool awaiting_descriptor; // Classic: SDP query for the descriptor not done yet
+    uint16_t battery_cid;  // BLE Battery Service client (0 = none)
+    bool battery_read_pending; // read the level once (notifications only report changes)
+    uint32_t battery_get_ms;   // Classic: GET_REPORT the battery report from then (0 = no)
     bool boot_fallback;    // BLE: report mode was tried and was unusable
     hid_dev_t hid;
     uint8_t raw_logged;    // first input reports logged for diagnosis

@@ -103,6 +103,16 @@ static void test_status(void) {
     }
 }
 
+static void test_battery_event(void) {
+    for (size_t i = 0; i < TV_BATTERIES_COUNT; i++) {
+        const tv_battery_t *v = &tv_batteries[i];
+        uint8_t out[PROTO_PAYLOAD_MAX];
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, proto_battery_encode(v->addr, v->level, v->charging, out),
+                                         v->name);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
+    }
+}
+
 static void test_settings_encode(void) {
     for (size_t i = 0; i < TV_SETTINGS_COUNT; i++) {
         const tv_settings_t *v = &tv_settings[i];
@@ -188,7 +198,8 @@ static void test_bt_events(void) {
         memcpy(b.addr, v->addr, 6);
         strncpy(b.name, v->text, BOND_NAME_MAX);
         TEST_ASSERT_EQUAL_size_t_MESSAGE(
-            v->len, proto_device_entry_encode(v->total, v->index, &b, v->flags, v->slot, out),
+            v->len, proto_device_entry_encode(v->total, v->index, &b, v->flags, v->slot, v->battery,
+                                              v->battery_age, out),
             v->name);
         TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
     }
@@ -207,5 +218,6 @@ int main(void) {
     RUN_TEST(test_log);
     RUN_TEST(test_bt_events);
     RUN_TEST(test_stats);
+    RUN_TEST(test_battery_event);
     return UNITY_END();
 }

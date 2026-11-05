@@ -3,6 +3,7 @@
 #define BT_BT_INTERNAL_H
 
 #include "bt/bt.h"
+#include "core/battery.h"
 #include "core/bonds.h"
 #include "core/bt_conn.h"
 #include "core/pairing.h"
@@ -17,6 +18,7 @@ typedef struct {
     bt_conns_t conns;
     bonds_t bonds;
     reconnect_t reconnect;
+    battery_table_t batteries; // last levels of disconnected devices;
 } bt_ctx_t;
 
 extern bt_ctx_t bt_ctx;
@@ -29,10 +31,17 @@ extern bt_ctx_t bt_ctx;
 #define BT_PAGE_TIMEOUT_PAIRING 0x2000u   // 5.12 s
 
 uint32_t bt_now_ms(void);
+// Emits the BATTERY event (and a log line) if the connection's battery
+// changed since it was last announced.
+void bt_emit_battery(bt_conn_t *c);
+// A connection is closing: keep its last battery level for LIST_DEVICES.
+void bt_keep_battery(const bt_conn_t *c);
 // First input report on a connection: logs the reconnect latency once.
 void bt_note_first_report(bt_conn_t *c);
 // "hid: slot N report protocol: keyboard consumer ..." (both transports).
 void bt_log_layout(const char *who, uint8_t slot, const hid_layout_t *l, unsigned status);
+// Disconnects and deletes one bond (keys, record, reconnect, battery).
+void bt_forget_one(const uint8_t addr[6]);
 uint16_t bt_lsto_slots(void);
 void bt_save_bonds(void);
 void bt_emit_device_state(const uint8_t addr[6], uint8_t state, uint8_t status, uint8_t slot);
@@ -52,12 +61,18 @@ void bt_classic_hid_reapply_lsto(void);
 void bt_classic_hid_connection_request(const uint8_t addr[6]); // HCI connection request (incoming)
 // Bonded Classic devices to try to reach after boot (bridge-initiated paging).
 void bt_classic_hid_want_bonds(void);
+// bt_classic_connect.c: a Classic HID connection opened (or failed): ends
+// its pending connect, returns when the link was first heard of.
+uint32_t classic_link_opened(const uint8_t addr[6], uint32_t now_ms);
+void classic_connect_task(uint32_t now_ms);
 // bt_classic_report.c (report protocol, M6)
 void classic_on_descriptor(const uint8_t *packet);
 void classic_on_set_protocol_response(const uint8_t *packet);
 void classic_request_boot(bt_conn_t *c);
 void classic_layout_report(bt_conn_t *c, const uint8_t *r, uint16_t len);
 void classic_send_layout_leds(bt_conn_t *c, uint8_t leds, uint32_t now_ms);
+void classic_battery_task(bt_conn_t *c, uint32_t now_ms);
+void classic_on_get_report(const uint8_t *packet);
 
 // bt_dump.c: BTstack logs and HCI events into our log (debug level).
 void bt_dump_init(void);

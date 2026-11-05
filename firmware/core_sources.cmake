@@ -2,6 +2,7 @@
 set(BRIDGE_CORE_DIR ${CMAKE_CURRENT_LIST_DIR}/src/core)
 set(BRIDGE_CORE_SOURCES
     ${BRIDGE_CORE_DIR}/apple_fn.c
+    ${BRIDGE_CORE_DIR}/battery.c
     ${BRIDGE_CORE_DIR}/bonds.c
     ${BRIDGE_CORE_DIR}/bt_adv.c
     ${BRIDGE_CORE_DIR}/bt_conn.c

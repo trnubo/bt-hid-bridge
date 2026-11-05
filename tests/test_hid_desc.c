@@ -84,10 +84,14 @@ static void test_composite(void) {
 static void test_magic_keyboard(void) {
     TEST_ASSERT_EQUAL(HID_DESC_OK,
                       hid_desc_parse(&l, 0, k_magic_keyboard, sizeof k_magic_keyboard));
-    TEST_ASSERT_EQUAL_HEX8(HID_CAP_KEYBOARD | HID_CAP_CONSUMER | HID_CAP_APPLE_FN | HID_CAP_LEDS,
+    TEST_ASSERT_EQUAL_HEX8(HID_CAP_KEYBOARD | HID_CAP_CONSUMER | HID_CAP_APPLE_FN | HID_CAP_LEDS |
+                               HID_CAP_BATTERY,
                            l.caps);
     TEST_ASSERT_EQUAL(1, l.led_report_id);
     TEST_ASSERT_EQUAL(1, l.led_bytes);
+    uint8_t bid = 0;
+    TEST_ASSERT_TRUE(hid_layout_battery_report(&l, &bid));
+    TEST_ASSERT_EQUAL_HEX8(0x90, bid);
     // [mods][reserved][6 keys][eject, fn, pad]: F8 held with Fn.
     const uint8_t r[] = {0x00, 0x00, 0x41, 0, 0, 0, 0, 0, 0x02};
     hid_input_t in;
@@ -99,9 +103,30 @@ static void test_magic_keyboard(void) {
     TEST_ASSERT_TRUE(hid_input_decode(&l, 0, 1, eject, sizeof eject, &in));
     TEST_ASSERT_FALSE(in.fn);
     TEST_ASSERT_EQUAL_HEX16(0xB8, in.consumer);
-    // The battery report (M8) isn't understood yet.
+    // Battery report 0x90 (as logged: 51 %): Absolute State Of Charge is a
+    // percent, though its logical maximum is 255.
     const uint8_t batt[] = {0x00, 0x33};
-    TEST_ASSERT_FALSE(hid_input_decode(&l, 0, 0x90, batt, sizeof batt, &in));
+    TEST_ASSERT_TRUE(hid_input_decode(&l, 0, 0x90, batt, sizeof batt, &in));
+    TEST_ASSERT_EQUAL_HEX8(HID_IN_BATTERY, in.parts);
+    TEST_ASSERT_EQUAL(51, in.battery);
+    TEST_ASSERT_FALSE(in.charging);
+    const uint8_t charging[] = {0x02, 0x64}; // bit 1: 0x85:0x44 Charging
+    TEST_ASSERT_TRUE(hid_input_decode(&l, 0, 0x90, charging, sizeof charging, &in));
+    TEST_ASSERT_TRUE(in.charging);
+    TEST_ASSERT_EQUAL(100, in.battery);
+}
+
+// Battery Strength (Generic Device Controls) scales over the logical range.
+static void test_battery_strength_scaled(void) {
+    static const uint8_t d[] = {0x05, 0x06, 0x09, 0x20, 0x15, 0x00, 0x26, 0xFF, 0x00,
+                                0x75, 0x08, 0x95, 0x01, 0x81, 0x02};
+    TEST_ASSERT_EQUAL(HID_DESC_OK, hid_desc_parse(&l, 0, d, sizeof d));
+    TEST_ASSERT_EQUAL_HEX8(HID_CAP_BATTERY, l.caps);
+    TEST_ASSERT_FALSE(hid_layout_usable(&l)); // a battery alone isn't input
+    hid_input_t in;
+    const uint8_t r[] = {0x80};
+    TEST_ASSERT_TRUE(hid_input_decode(&l, 0, 0, r, sizeof r, &in));
+    TEST_ASSERT_EQUAL(50, in.battery);
 }
 
 static void test_axes_outside_mouse_ignored(void) {
@@ -266,6 +291,7 @@ int main(void) {
     RUN_TEST(test_boot_keyboard);
     RUN_TEST(test_composite);
     RUN_TEST(test_magic_keyboard);
+    RUN_TEST(test_battery_strength_scaled);
     RUN_TEST(test_axes_outside_mouse_ignored);
     RUN_TEST(test_absolute_pointer_ignored);
     RUN_TEST(test_push_pop_and_extended_usage);

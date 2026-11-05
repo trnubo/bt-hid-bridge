@@ -60,6 +60,24 @@ function fillKv(dl, rows) {
 
 const busLabel = (atype) => (P.isLe(atype) ? "BLE" : "Classic");
 
+function ago(s) {
+  if (s < 120) return `${s} s`;
+  if (s < 7200) return `${Math.floor(s / 60)} min`;
+  return `${Math.floor(s / 3600)} h`;
+}
+
+// Battery cell: level, charging / low badge, and how old if not fresh.
+function batteryCell(d) {
+  if (d.battery === null) return el("td", { class: "sub", textContent: d.connected ? "unknown" : "" });
+  const td = el("td", {}, el("span", { textContent: `${d.battery}%` }));
+  if (d.charging) td.append(" ", el("span", { class: "badge ok", textContent: "charging" }));
+  else if (d.battery <= P.BATTERY_LOW) td.append(" ", el("span", { class: "badge low", textContent: "low" }));
+  if (d.batteryAgeS !== null && (!d.connected || d.batteryAgeS >= 600)) {
+    td.append(el("div", { class: "sub", textContent: `reported ${ago(d.batteryAgeS)} ago` }));
+  }
+  return td;
+}
+
 function duration(s) {
   const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
   return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min ${s % 60} s`;
@@ -179,10 +197,14 @@ async function refreshDevices() {
       el("td", { textContent: d.name || "(no name)" }),
       el("td", { textContent: `${busLabel(d.atype)} ${d.kind}` }),
       el("td", {}, state, detail),
+      batteryCell(d),
       el("td", { class: "addr", textContent: addr }),
       el("td", {}, forget));
   });
   $("devices").replaceChildren(...rows);
+  const low = list.filter((d) => d.battery !== null && d.battery <= P.BATTERY_LOW && !d.charging);
+  show("low-battery", low.length > 0);
+  $("low-battery").textContent = `Low battery: ${low.map((d) => `${d.name || P.formatAddr(d.addr)} ${d.battery}%`).join(", ")}. Charge or replace it soon.`;
   show("devices-empty", rows.length === 0);
   $("forget-all").disabled = rows.length === 0;
 }
@@ -279,6 +301,7 @@ function onEvent(f) {
       case P.EVT.PAIRING_PASSKEY: onPasskey(P.decodePasskey(f.payload)); break;
       case P.EVT.PAIRING_PIN: onPin(P.decodePin(f.payload)); break;
       case P.EVT.DEVICE_STATE: onDeviceState(P.decodeDeviceState(f.payload)); break;
+      case P.EVT.BATTERY: refreshDevices().catch(() => {}); break;
       default: break;
     }
   } catch (e) {

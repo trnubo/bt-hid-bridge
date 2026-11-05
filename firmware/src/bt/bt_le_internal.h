@@ -36,6 +36,7 @@ void le_fail_pairing(const uint8_t addr[6], uint8_t status);
 void le_start_hids(le_link_t *l);
 
 void bt_le_hids_init(void);
+void le_start_battery(bt_conn_t *c);
 void le_hids_task(uint32_t now_ms);
 
 #endif

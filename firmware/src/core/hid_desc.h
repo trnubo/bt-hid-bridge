@@ -28,6 +28,9 @@ typedef enum {
     HID_F_WHEEL,
     HID_F_PAN,           // consumer AC Pan
     HID_F_APPLE_FN,      // Apple's Fn key (vendor page 0xFF01/0x00FF/0xFF00, usage 0x03)
+    HID_F_BATTERY_PCT,   // Battery System 0x85:0x65 Absolute State Of Charge (percent)
+    HID_F_BATTERY_SCALED, // Generic Device Controls 0x06:0x20 Battery Strength (logical range)
+    HID_F_CHARGING,      // Battery System 0x85:0x44 Charging (1 bit)
 } hid_field_kind_t;
 
 typedef struct {
@@ -48,6 +51,7 @@ typedef struct {
 #define HID_CAP_MOUSE 0x04u  // buttons and X/Y
 #define HID_CAP_APPLE_FN 0x08u
 #define HID_CAP_LEDS 0x10u
+#define HID_CAP_BATTERY 0x20u
 
 typedef struct {
     hid_field_t field[HID_FIELDS_MAX];
@@ -81,5 +85,8 @@ hid_desc_status_t hid_desc_parse(hid_layout_t *l, uint8_t service, const uint8_t
 // A layout worth using instead of boot protocol: keyboard keys, consumer
 // keys or a mouse.
 bool hid_layout_usable(const hid_layout_t *l);
+
+// Report carrying the battery level, for a GET_REPORT; false if none.
+bool hid_layout_battery_report(const hid_layout_t *l, uint8_t *report_id);
 
 #endif

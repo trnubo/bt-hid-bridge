@@ -16,6 +16,11 @@
 #define GD_Y 0x31u
 #define GD_WHEEL 0x38u
 #define CONSUMER_AC_PAN 0x238u
+#define PAGE_GENERIC_DEVICE 0x06u
+#define GDC_BATTERY_STRENGTH 0x20u
+#define PAGE_BATTERY_SYSTEM 0x85u
+#define BS_CHARGING 0x44u
+#define BS_ABSOLUTE_STATE_OF_CHARGE 0x65u
 
 #define GLOBAL_STACK 4u
 #define LOCAL_USAGES 32u
@@ -73,6 +78,17 @@ void hid_layout_init(hid_layout_t *l) {
 
 bool hid_layout_usable(const hid_layout_t *l) {
     return (l->caps & (HID_CAP_KEYBOARD | HID_CAP_CONSUMER | HID_CAP_MOUSE)) != 0u;
+}
+
+bool hid_layout_battery_report(const hid_layout_t *l, uint8_t *report_id) {
+    for (uint8_t i = 0; i < l->n_fields && i < HID_FIELDS_MAX; i++) {
+        uint8_t k = l->field[i].kind;
+        if (k == HID_F_BATTERY_PCT || k == HID_F_BATTERY_SCALED) {
+            *report_id = l->field[i].report_id;
+            return true;
+        }
+    }
+    return false;
 }
 
 // --- helpers --------------------------------------------------------------------
@@ -137,6 +153,8 @@ static void add_field(parser_t *p, uint8_t kind, uint32_t offset, uint32_t size,
     case HID_F_CONSUMER_BIT:
     case HID_F_CONSUMER_ARRAY: l->caps |= HID_CAP_CONSUMER; break;
     case HID_F_APPLE_FN: l->caps |= HID_CAP_APPLE_FN; break;
+    case HID_F_BATTERY_PCT:
+    case HID_F_BATTERY_SCALED: l->caps |= HID_CAP_BATTERY; break;
     case HID_F_BUTTONS:
     case HID_F_X:
     case HID_F_Y: l->caps |= HID_CAP_MOUSE; break;
@@ -206,6 +224,12 @@ static void input_variable(parser_t *p, uint32_t offset, uint8_t flags) {
         } else if ((page == 0x00FFu || page == 0xFF00u || page == 0xFF01u) &&
                    id == USAGE_APPLE_FN && size == 1u) {
             kind = HID_F_APPLE_FN;
+        } else if (page == PAGE_BATTERY_SYSTEM && id == BS_ABSOLUTE_STATE_OF_CHARGE) {
+            kind = HID_F_BATTERY_PCT;
+        } else if (page == PAGE_GENERIC_DEVICE && id == GDC_BATTERY_STRENGTH) {
+            kind = HID_F_BATTERY_SCALED;
+        } else if (page == PAGE_BATTERY_SYSTEM && id == BS_CHARGING && size == 1u) {
+            kind = HID_F_CHARGING;
         }
         if (kind != 0u) add_field(p, kind, off, size, 1, id);
         i++;

@@ -90,6 +90,7 @@ static void on_hids_connected(const uint8_t *packet) {
     (void)hids_client_get_protocol_mode(cid, 0); // logged when it arrives (diagnostics)
     LOG_INFO("le: %s connected, slot %u (%s protocol, %u service(s))", bd_addr_to_str(l->id_addr),
              c->slot, c->report_mode ? "report" : "boot", services);
+    le_start_battery(c);
 }
 
 #define RAW_REPORTS_LOGGED 8u // per connection, for diagnosing report layouts
@@ -116,9 +117,10 @@ static void on_hids_report(const uint8_t *packet) {
         if (len < 1u) {
             hub_report_ignored(bt_ctx.hub);
         } else if (hid_dev_report(&c->hid, bt_ctx.hub, c->slot, service, id, rep + 1, len - 1u,
-                                  bt_now_ms())) {
+                                  bt_now_ms()) == HID_DEV_INPUT) {
             bt_note_first_report(c);
         }
+        bt_emit_battery(c);
         return;
     }
     bt_le_boot_t r;
@@ -178,8 +180,20 @@ static void restart_in_boot(void) {
     }
 }
 
+static void battery_read_task(void) {
+    for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
+        bt_conn_t *c = &bt_ctx.conns.conn[i];
+        if (!c->used || !c->le || !c->battery_read_pending || c->battery_cid == 0u) continue;
+        uint8_t st = battery_service_client_read_battery_level(c->battery_cid, 0);
+        if (st == GATT_CLIENT_IN_WRONG_STATE || st == GATT_CLIENT_BUSY) continue; // next pass
+        c->battery_read_pending = false;
+        if (st != ERROR_CODE_SUCCESS) LOG_WARN("le: slot %u battery read 0x%02x", c->slot, st);
+    }
+}
+
 void le_hids_task(uint32_t now_ms) {
     restart_in_boot();
+    battery_read_task();
     for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
         bt_conn_t *c = &bt_ctx.conns.conn[i];
         uint8_t leds;
@@ -210,6 +224,64 @@ void le_hids_task(uint32_t now_ms) {
     }
 }
 
+// --- Battery Service (M8) -------------------------------------------------------
+// Started once the HID service is up. Notifications where the device offers
+// them, else BTstack polls.
+#define BATTERY_POLL_MS (5u * 60u * 1000u)
+
+static bt_conn_t *conn_by_battery_cid(uint16_t cid) {
+    for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
+        bt_conn_t *c = &bt_ctx.conns.conn[i];
+        if (c->used && c->le && c->battery_cid == cid) return c;
+    }
+    return NULL;
+}
+
+static void battery_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
+    (void)packet_type;
+    (void)channel;
+    (void)size;
+    if (hci_event_packet_get_type(packet) != HCI_EVENT_GATTSERVICE_META) return;
+    switch (hci_event_gattservice_meta_get_subevent_code(packet)) {
+    case GATTSERVICE_SUBEVENT_BATTERY_SERVICE_CONNECTED: {
+        bt_conn_t *c = conn_by_battery_cid(gattservice_subevent_battery_service_connected_get_bas_cid(packet));
+        uint8_t st = gattservice_subevent_battery_service_connected_get_status(packet);
+        if (c == NULL) break;
+        if (st != ERROR_CODE_SUCCESS) {
+            LOG_INFO("le: slot %u has no Battery Service (0x%02x): battery unknown", c->slot, st);
+            c->battery_cid = 0;
+        } else {
+            // Notifications only come on a change (could be hours): read the
+            // current level once, from the task (BTstack's client may not be
+            // ready for a query inside this callback).
+            c->battery_read_pending = true;
+            LOG_INFO("le: slot %u Battery Service (%s)", c->slot,
+                     gattservice_subevent_battery_service_connected_get_poll_bitmap(packet)
+                         ? "polled every 5 min"
+                         : "notifications");
+        }
+        break;
+    }
+    case GATTSERVICE_SUBEVENT_BATTERY_SERVICE_LEVEL: {
+        bt_conn_t *c = conn_by_battery_cid(gattservice_subevent_battery_service_level_get_bas_cid(packet));
+        if (c == NULL || gattservice_subevent_battery_service_level_get_att_status(packet) != 0u) break;
+        hid_dev_battery(&c->hid, gattservice_subevent_battery_service_level_get_level(packet),
+                        false, bt_now_ms());
+        bt_emit_battery(c);
+        break;
+    }
+    default: break;
+    }
+}
+
+void le_start_battery(bt_conn_t *c) {
+    uint16_t cid = 0;
+    uint8_t st = battery_service_client_connect(c->con_handle, battery_handler, BATTERY_POLL_MS, &cid);
+    c->battery_cid = st == ERROR_CODE_SUCCESS ? cid : 0u;
+    if (st != ERROR_CODE_SUCCESS) LOG_WARN("le: slot %u battery client 0x%02x", c->slot, st);
+}
+
 void bt_le_hids_init(void) {
     hids_client_init(s_hid_descriptors, sizeof s_hid_descriptors);
+    battery_service_client_init();
 }

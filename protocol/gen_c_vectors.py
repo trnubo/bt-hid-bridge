@@ -75,7 +75,10 @@ def main():
         " size_t len; } tv_device_state_t;",
         "typedef struct { const char *name; uint8_t total, index; uint8_t addr[6]; uint8_t atype; uint32_t cod;"
         " uint8_t flags;"
-        " uint8_t slot; const char *text; uint8_t payload[59]; size_t len; } tv_device_entry_t;",
+        " uint8_t slot; uint8_t battery; uint16_t battery_age; const char *text; uint8_t payload[59];"
+        " size_t len; } tv_device_entry_t;",
+        "typedef struct { const char *name; uint8_t addr[6]; uint8_t level; bool charging;"
+        " uint8_t payload[59]; size_t len; } tv_battery_t;",
         "",
     ]
 
@@ -146,8 +149,11 @@ def main():
         f"{bytes_field(e['payload'])}" for e in v["device_state"]])
     emit_array(out, "tv_device_entry_t", "tv_device_entries", [
         f"{c_str(e['name'])}, {e['total']}, {e['index']}, {addr(e['addr'])}, {e['atype']}, {e['cod']}u, "
-        f"{e['flags']}, {e['slot']}, {c_str(e['text'])}, "
+        f"{e['flags']}, {e['slot']}, {e['battery']}, {e['battery_age']}, {c_str(e['text'])}, "
         f"{bytes_field(e['payload'])}" for e in v["device_entry"]])
+    emit_array(out, "tv_battery_t", "tv_batteries", [
+        f"{c_str(e['name'])}, {addr(e['addr'])}, {e['level']}, {'true' if e['charging'] else 'false'}, "
+        f"{bytes_field(e['payload'])}" for e in v["battery"]])
 
     out.append("#endif")
     with open(dst, "w") as f:

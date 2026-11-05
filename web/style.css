@@ -109,6 +109,9 @@ table.list td:last-child { text-align: right; white-space: nowrap; }
 .addr { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.85rem; white-space: nowrap; }
 .sub { color: var(--muted); font-size: 0.82rem; }
 .state-on { color: var(--ok); }
+.badge { font-size: 0.75rem; padding: 0 0.4rem; border-radius: 999px; border: 1px solid currentColor; }
+.badge.ok { color: var(--ok); }
+.badge.low { color: var(--danger); font-weight: 600; }
 
 .pair-progress {
   border: 1px solid var(--accent); border-radius: var(--radius); padding: 0.8rem 1rem; margin: 0.6rem 0;

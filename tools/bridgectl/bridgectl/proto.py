@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7
 FRAME_SIZE = 64
 HEADER_SIZE = 5
 PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE
@@ -43,6 +43,7 @@ EVT_SCAN_RESULT = 0x02
 EVT_PAIRING_PASSKEY = 0x03
 EVT_PAIRING_PIN = 0x04
 EVT_DEVICE_STATE = 0x05
+EVT_BATTERY = 0x06
 
 DEVICE_STATES = {1: "pairing", 2: "paired", 3: "connected", 4: "disconnected",
                  5: "failed", 6: "forgotten", 7: "scan complete"}
@@ -322,7 +323,13 @@ class DeviceEntry:
     cod: int = 0
     flags: int = 0
     slot: int | None = None
+    battery: int | None = None      # percent, None = never reported
+    battery_age_s: int | None = None  # seconds since it was reported
     name: str = ""
+
+    @property
+    def charging(self) -> bool:
+        return self.battery is not None and bool(self.flags & DEVICE_CHARGING)
 
     @property
     def kind(self) -> str:
@@ -354,6 +361,9 @@ class DeviceEntry:
 DEVICE_CONNECTED = 0x01
 DEVICE_REPORT_PROTOCOL = 0x02
 DEVICE_CAPS = {0x04: "keyboard", 0x08: "media", 0x10: "mouse", 0x20: "apple-fn", 0x40: "leds"}
+DEVICE_CHARGING = 0x80
+BATTERY_UNKNOWN = 0xFF
+BATTERY_AGE_UNKNOWN = 0xFFFF
 
 
 def decode_device_entry(p: bytes) -> DeviceEntry:
@@ -361,10 +371,27 @@ def decode_device_entry(p: bytes) -> DeviceEntry:
         raise DecodeError("len", "LIST_DEVICES response too short")
     if len(p) == 2:  # index past the end: just the total
         return DeviceEntry(p[0], p[1])
-    if len(p) < 14:
+    if len(p) < 17:
         raise DecodeError("len", "LIST_DEVICES entry too short")
+    age = struct.unpack_from("<H", p, 15)[0]
     return DeviceEntry(p[0], p[1], bytes(p[2:8]), p[8], _u24(p, 9), p[12],
-                       None if p[13] == 0xFF else p[13], p[14:].decode("utf-8", "replace"))
+                       None if p[13] == 0xFF else p[13],
+                       None if p[14] == BATTERY_UNKNOWN else p[14],
+                       None if age == BATTERY_AGE_UNKNOWN else age,
+                       p[17:].decode("utf-8", "replace"))
+
+
+@dataclass
+class Battery:
+    addr: bytes
+    level: int
+    charging: bool
+
+
+def decode_battery(p: bytes) -> Battery:
+    if len(p) < 8:
+        raise DecodeError("len", "BATTERY event too short")
+    return Battery(bytes(p[:6]), p[6], bool(p[7] & 1))
 
 
 # GET_STATS

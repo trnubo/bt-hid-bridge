@@ -16,6 +16,7 @@
 #define HID_IN_KEYBOARD 0x01u
 #define HID_IN_CONSUMER 0x02u
 #define HID_IN_MOUSE 0x04u
+#define HID_IN_BATTERY 0x08u // battery level and/or charging state
 
 typedef struct {
     uint8_t parts;
@@ -34,6 +35,9 @@ typedef struct {
     uint8_t buttons;
     int16_t dx, dy;
     int8_t wheel, pan;
+    // Battery: percent (BATTERY_UNKNOWN if the report had no level field).
+    uint8_t battery;
+    bool charging;
 } hid_input_t;
 
 // Decodes `body` (the report without its ID byte) of report `report_id` from

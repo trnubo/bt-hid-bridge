@@ -41,6 +41,7 @@
 #define MAX_NR_HCI_CONNECTIONS (BRIDGE_MAX_DEVICES + 1)
 #define MAX_NR_HID_HOST_CONNECTIONS BRIDGE_MAX_DEVICES
 #define MAX_NR_HIDS_CLIENTS BRIDGE_MAX_DEVICES
+#define MAX_NR_BATTERY_SERVICE_CLIENTS BRIDGE_MAX_DEVICES
 // One GATT client per LE link (HIDS client discovery and writes).
 #define MAX_NR_GATT_CLIENTS (BRIDGE_MAX_DEVICES + 1)
 // Classic HID: control + interrupt per device, plus SDP.

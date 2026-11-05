@@ -1,5 +1,5 @@
 {
- "protocol_version": 6,
+ "protocol_version": 7,
  "frames": [
   {
    "name": "get_info request",
@@ -94,7 +94,7 @@
    "build_flags": 4,
    "git": "6d8b6950ec86",
    "board": "pico2_w",
-   "payload": "06000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
+   "payload": "07000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
   },
   {
    "name": "debug dirty",
@@ -106,7 +106,7 @@
    "build_flags": 7,
    "git": "6d8b6950ec86-dirty",
    "board": "pico2_w",
-   "payload": "0601020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
+   "payload": "0701020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
   },
   {
    "name": "truncated strings",
@@ -118,7 +118,7 @@
    "build_flags": 0,
    "git": "0123456789abcdef0123456789",
    "board": "a-very-long-board-name",
-   "payload": "0600000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
+   "payload": "0700000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
   }
  ],
  "status": [
@@ -565,9 +565,11 @@
    "cod": 9536,
    "slot": 1,
    "text": "Keychron K2",
-   "payload": "0200dc2c26a1b2c30040250001014b65796368726f6e204b32",
+   "payload": "0200dc2c26a1b2c30040250001013378004b65796368726f6e204b32",
    "atype": 0,
-   "flags": 1
+   "flags": 1,
+   "battery": 51,
+   "battery_age": 120
   },
   {
    "name": "offline no name",
@@ -577,9 +579,11 @@
    "cod": 0,
    "slot": 255,
    "text": "",
-   "payload": "02010011223344550000000000ff",
+   "payload": "02010011223344550000000000ffffffff",
    "atype": 0,
-   "flags": 0
+   "flags": 0,
+   "battery": 255,
+   "battery_age": 65535
   },
   {
    "name": "LE keyboard connected",
@@ -590,8 +594,10 @@
    "cod": 961,
    "slot": 0,
    "text": "MX Keys",
-   "payload": "0302f1e2d3c4b5a602c1030001004d58204b657973",
-   "flags": 1
+   "payload": "0302f1e2d3c4b5a602c103000100ffffff4d58204b657973",
+   "flags": 1,
+   "battery": 255,
+   "battery_age": 65535
   },
   {
    "name": "report protocol keyboard",
@@ -600,10 +606,12 @@
    "addr": "70f0870326d0",
    "atype": 0,
    "cod": 9536,
-   "flags": 111,
+   "flags": 239,
    "slot": 0,
    "text": "Magic Keyboard",
-   "payload": "030170f0870326d0004025006f004d61676963204b6579626f617264"
+   "payload": "030170f0870326d000402500ef005703004d61676963204b6579626f617264",
+   "battery": 87,
+   "battery_age": 3
   }
  ],
  "bt_requests": [
@@ -646,6 +654,22 @@
    "name": "stats with reset",
    "cmd": 8,
    "request": "01"
+  }
+ ],
+ "battery": [
+  {
+   "name": "magic keyboard 51%",
+   "addr": "70f0870326d0",
+   "level": 51,
+   "charging": false,
+   "payload": "70f0870326d03300"
+  },
+  {
+   "name": "charging 100%",
+   "addr": "fa784f057e63",
+   "level": 100,
+   "charging": true,
+   "payload": "fa784f057e636401"
   }
  ]
 }

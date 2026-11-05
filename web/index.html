@@ -40,6 +40,7 @@
   <div id="app" hidden>
     <p id="proto-warn" class="banner warn" hidden></p>
     <p id="error" class="banner error" hidden></p>
+    <p id="low-battery" class="banner warn" hidden></p>
 
     <div class="grid">
       <section class="card span2" id="pair-card">
@@ -95,7 +96,7 @@
         </div>
         <div class="table-wrap">
           <table class="list">
-            <thead><tr><th>Name</th><th>Type</th><th>State</th><th>Address</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>Type</th><th>State</th><th>Battery</th><th>Address</th><th></th></tr></thead>
             <tbody id="devices"></tbody>
           </table>
         </div>

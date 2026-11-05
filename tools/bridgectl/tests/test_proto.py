@@ -127,7 +127,16 @@ def test_device_entry(v):
     assert (e.total, e.index, e.addr.hex(), e.atype, e.cod, e.flags, e.name) == (
         v["total"], v["index"], v["addr"], v["atype"], v["cod"], v["flags"], v["text"])
     assert e.connected == bool(v["flags"] & 1)
+    assert e.battery == (None if v["battery"] == 255 else v["battery"])
+    assert e.battery_age_s == (None if v["battery_age"] == 65535 else v["battery_age"])
+    assert e.charging == (e.battery is not None and bool(v["flags"] & 0x80))
     assert e.slot == (None if v["slot"] == 255 else v["slot"])
+
+
+@pytest.mark.parametrize("v", VECTORS["battery"], ids=lambda v: v["name"])
+def test_battery_event(v):
+    b = proto.decode_battery(bytes.fromhex(v["payload"]))
+    assert (b.addr.hex(), b.level, b.charging) == (v["addr"], v["level"], v["charging"])
 
 
 def test_device_entry_past_end():

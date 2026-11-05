@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "core/apple_fn.h"
+#include "core/battery.h"
 #include "core/devices.h"
 #include "core/hid_desc.h"
 #include "core/hub.h"
@@ -40,15 +41,29 @@ typedef struct {
     hid_consumer_snap_t consumer[HID_DEV_SNAPS];
     apple_fn_t fn;
     uint8_t buttons; // last reported mouse buttons (motion reports may not carry them)
+    // Battery as the device reports it (HID battery fields here; the BLE
+    // Battery Service writes it too). battery_dirty: changed, not yet
+    // announced (the adapter emits the BATTERY event and clears it).
+    battery_t battery;
+    bool battery_dirty;
 } hid_dev_t;
+
+typedef enum {
+    HID_DEV_IGNORED = 0, // nothing for this report (counted ignored)
+    HID_DEV_INPUT,       // keys, media keys or mouse went to the hub
+    HID_DEV_STATUS,      // battery only: no input (not counted as a report in)
+} hid_dev_result_t;
 
 void hid_dev_init(hid_dev_t *d); // empty layout
 
 // Decodes one input report (`body` without the ID byte) and applies it to
-// hub device `slot`. Returns false, and counts it ignored, when the layout
-// has nothing for this report.
-bool hid_dev_report(hid_dev_t *d, hub_t *h, uint8_t slot, uint8_t service, uint8_t report_id,
+// hub device `slot` (input) and d->battery.
+hid_dev_result_t hid_dev_report(hid_dev_t *d, hub_t *h, uint8_t slot, uint8_t service, uint8_t report_id,
                     const uint8_t *body, size_t len, uint32_t now_ms);
+
+// Records a battery report from outside the descriptor (BLE Battery
+// Service); sets battery_dirty on a change.
+void hid_dev_battery(hid_dev_t *d, uint8_t level, bool charging, uint32_t now_ms);
 
 // Builds the LED output report body for host LED bits `leds` (bit 0 Num
 // Lock .. bit 4 Kana). Returns the body length, 0 if the device has no LEDs.

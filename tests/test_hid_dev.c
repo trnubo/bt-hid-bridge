@@ -28,7 +28,7 @@ static device_t *d(void) {
 }
 
 static bool report(uint8_t id, const uint8_t *body, size_t len) {
-    return hid_dev_report(&dev, &h, slot, 0, id, body, len, 0);
+    return hid_dev_report(&dev, &h, slot, 0, id, body, len, 0) == HID_DEV_INPUT;
 }
 
 static void test_keyboard_reports_are_ored(void) {
@@ -145,6 +145,26 @@ static void test_unknown_report_ignored(void) {
     TEST_ASSERT_EQUAL(0, h.counters.reports_in);
 }
 
+// Apple battery report: status only, not counted as input; announced once
+// per change.
+static void test_battery_report(void) {
+    hid_dev_init(&dev);
+    hid_desc_parse(&dev.layout, 0, k_magic_keyboard, sizeof k_magic_keyboard);
+    const uint8_t b[] = {0x00, 0x33};
+    TEST_ASSERT_EQUAL(HID_DEV_STATUS, hid_dev_report(&dev, &h, slot, 0, 0x90, b, sizeof b, 5000));
+    TEST_ASSERT_EQUAL(51, dev.battery.level);
+    TEST_ASSERT_EQUAL(5000, dev.battery.at_ms);
+    TEST_ASSERT_TRUE(dev.battery_dirty);
+    TEST_ASSERT_EQUAL(0, h.counters.reports_in);
+    TEST_ASSERT_EQUAL(0, h.counters.reports_ignored);
+    dev.battery_dirty = false;
+    hid_dev_report(&dev, &h, slot, 0, 0x90, b, sizeof b, 9000);
+    TEST_ASSERT_FALSE(dev.battery_dirty); // same level: no new event
+    TEST_ASSERT_EQUAL(9000, dev.battery.at_ms); // but freshly reported
+    hid_dev_battery(&dev, 50, false, 10000); // BLE Battery Service path
+    TEST_ASSERT_TRUE(dev.battery_dirty);
+}
+
 static void test_led_report(void) {
     uint8_t out[8];
     TEST_ASSERT_EQUAL(1, hid_dev_led_report(&dev, 0x02, out, sizeof out));
@@ -176,6 +196,7 @@ int main(void) {
     RUN_TEST(test_mouse_to_usb);
     RUN_TEST(test_split_buttons_and_motion);
     RUN_TEST(test_unknown_report_ignored);
+    RUN_TEST(test_battery_report);
     RUN_TEST(test_led_report);
     return UNITY_END();
 }

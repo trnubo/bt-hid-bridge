@@ -264,6 +264,7 @@ static void on_disconnected(hci_con_handle_t handle, uint8_t reason) {
     if (c != NULL && c->le) {
         // Releases anything it held (stuck-key prevention, SPEC §5.4).
         hub_disconnect(bt_ctx.hub, c->slot);
+        bt_keep_battery(c);
         bt_emit_device_state(c->addr, DEV_STATE_DISCONNECTED, reason, c->slot);
         bt_conn_close(c);
     }

@@ -14,6 +14,42 @@
 #define LED_REPORT_MAX 8u
 static uint8_t s_led_tx[BRIDGE_MAX_DEVICES][LED_REPORT_MAX];
 
+#define BATTERY_GET_DELAY_MS 500u
+#define BATTERY_GET_GIVE_UP_MS 3000u // control channel busy that long: skip it
+
+// GET_REPORT(input) of the battery report, once, unless a level came by itself.
+void classic_battery_task(bt_conn_t *c, uint32_t now_ms) {
+    if (c->battery_get_ms == 0u || (int32_t)(now_ms - c->battery_get_ms) < 0) return;
+    uint8_t id = 0;
+    if (c->hid.battery.level != BATTERY_UNKNOWN || !hid_layout_battery_report(&c->hid.layout, &id) ||
+        now_ms - c->battery_get_ms > BATTERY_GET_GIVE_UP_MS) {
+        c->battery_get_ms = 0;
+        return;
+    }
+    uint16_t rid = c->hid.layout.uses_ids ? id : HID_REPORT_ID_UNDEFINED;
+    if (hid_host_send_get_report(c->cid, HID_REPORT_TYPE_INPUT, rid) == ERROR_CODE_SUCCESS) {
+        c->battery_get_ms = 0;
+        LOG_DEBUG("hid: slot %u GET_REPORT battery (id 0x%02x)", c->slot, id);
+    }
+}
+
+// GET_REPORT response: [report ID if the descriptor uses IDs][body].
+void classic_on_get_report(const uint8_t *packet) {
+    bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, false, hid_subevent_get_report_response_get_hid_cid(packet));
+    if (c == NULL || !c->report_mode) return;
+    uint8_t hs = hid_subevent_get_report_response_get_handshake_status(packet);
+    uint16_t len = hid_subevent_get_report_response_get_report_len(packet);
+    const uint8_t *r = hid_subevent_get_report_response_get_report(packet);
+    size_t head = c->hid.layout.uses_ids ? 1u : 0u;
+    if (hs != HID_HANDSHAKE_PARAM_TYPE_SUCCESSFUL || len < head) {
+        LOG_INFO("hid: slot %u battery GET_REPORT refused (handshake 0x%02x)", c->slot, hs);
+        return;
+    }
+    (void)hid_dev_report(&c->hid, bt_ctx.hub, c->slot, 0, head ? r[0] : 0u, r + head, len - head,
+                         bt_now_ms());
+    bt_emit_battery(c);
+}
+
 void classic_request_boot(bt_conn_t *c) {
     uint8_t st = hid_host_send_set_protocol_mode(c->cid, HID_PROTOCOL_MODE_BOOT);
     // Busy (e.g. BTstack's own SET_PROTOCOL(report) after an incoming
@@ -69,6 +105,10 @@ void classic_on_descriptor(const uint8_t *packet) {
     }
     c->report_mode = true;
     bt_log_layout("hid", c->slot, &c->hid.layout, st);
+    // Devices send their battery report when it changes, or right at connect
+    // (Apple: before the descriptor is known, so it was dropped). Ask for it
+    // once things settle (BTstack may still be sending SET_PROTOCOL).
+    if (c->hid.layout.caps & HID_CAP_BATTERY) c->battery_get_ms = bt_now_ms() + BATTERY_GET_DELAY_MS;
     // The connect-time LED push may have gone out in boot framing.
     bt_conn_led_request(c, bt_ctx.hub->usb.leds);
 }
@@ -81,9 +121,10 @@ void classic_layout_report(bt_conn_t *c, const uint8_t *r, uint16_t len) {
         return;
     }
     uint8_t id = c->hid.layout.uses_ids ? r[1] : 0u;
-    if (hid_dev_report(&c->hid, bt_ctx.hub, c->slot, 0, id, r + head, len - head, bt_now_ms())) {
-        bt_note_first_report(c);
-    }
+    hid_dev_result_t res =
+        hid_dev_report(&c->hid, bt_ctx.hub, c->slot, 0, id, r + head, len - head, bt_now_ms());
+    if (res == HID_DEV_INPUT) bt_note_first_report(c);
+    bt_emit_battery(c);
 }
 
 void classic_on_set_protocol_response(const uint8_t *packet) {

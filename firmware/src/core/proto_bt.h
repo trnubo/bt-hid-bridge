@@ -28,9 +28,16 @@ size_t proto_device_state_encode(const uint8_t addr[6], uint8_t state, uint8_t s
 // LIST_DEVICES flags
 #define PROTO_DEVICE_CONNECTED 0x01u
 #define PROTO_DEVICE_REPORT_PROTOCOL 0x02u // input parsed with the device's descriptor (M6)
-#define PROTO_DEVICE_CAPS_SHIFT 2u         // bits 2..6: HID_CAP_* of that descriptor
-// LIST_DEVICES response: [total][index][addr][atype][class u24][flags][slot][name...]
+#define PROTO_DEVICE_CAPS_SHIFT 2u         // bits 2..6: HID_CAP_* (first 5) of that descriptor
+#define PROTO_DEVICE_CAPS_MASK 0x1Fu
+#define PROTO_DEVICE_CHARGING 0x80u        // battery is charging (with a known level)
+// LIST_DEVICES response (v7): [total][index][addr][atype][class u24][flags][slot]
+// [battery %, 0xFF unknown][battery age s u16, 0xFFFF unknown][name...]
 size_t proto_device_entry_encode(uint8_t total, uint8_t index, const bond_t *b, uint8_t flags,
-                                 uint8_t slot, uint8_t *out);
+                                 uint8_t slot, uint8_t battery, uint16_t battery_age_s,
+                                 uint8_t *out);
+// BATTERY event: [addr][level %][flags: bit 0 charging]
+#define PROTO_BATTERY_CHARGING 0x01u
+size_t proto_battery_encode(const uint8_t addr[6], uint8_t level, bool charging, uint8_t *out);
 
 #endif
