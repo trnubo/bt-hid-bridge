@@ -20,6 +20,14 @@ uint32_t bt_now_ms(void) {
     return to_ms_since_boot(get_absolute_time());
 }
 
+void bt_note_first_report(bt_conn_t *c) {
+    if (c->first_report_seen) return;
+    c->first_report_seen = true;
+    uint32_t now = bt_now_ms();
+    LOG_INFO("latency: slot %u first report %lu ms after first contact (HID open at %lu ms)",
+             c->slot, (unsigned long)(now - c->link_ms), (unsigned long)(c->open_ms - c->link_ms));
+}
+
 void bt_save_bonds(void) {
     uint8_t blob[BONDS_BLOB_MAX];
     size_t n = bonds_serialize(&bt_ctx.bonds, blob, sizeof blob);
@@ -139,6 +147,25 @@ static void on_passkey(const uint8_t *packet) {
     LOG_INFO("pairing: type %06lu + Enter on %s", (unsigned long)passkey, bd_addr_to_str(addr));
 }
 
+static void on_remote_name(const uint8_t *packet, uint16_t size) {
+    if (hci_event_remote_name_request_complete_get_status(packet) != 0) return;
+    bd_addr_t addr;
+    hci_event_remote_name_request_complete_get_bd_addr(packet, addr);
+    const bond_t *b = bonds_find(&bt_ctx.bonds, addr);
+    if (b == NULL || b->name[0] != '\0') return;
+    // Name field: up to 248 bytes, NUL-terminated only if shorter.
+    const char *raw = hci_event_remote_name_request_complete_get_remote_name(packet);
+    size_t avail = size > 9u ? size - 9u : 0u;
+    size_t n = 0;
+    while (n < avail && n < BOND_NAME_MAX && raw[n] != '\0') n++;
+    char name[BOND_NAME_MAX + 1u];
+    memcpy(name, raw, n);
+    name[n] = '\0';
+    bonds_upsert(&bt_ctx.bonds, addr, b->atype, 0, name);
+    bt_save_bonds();
+    LOG_INFO("bonds: %s is \"%s\"", bd_addr_to_str(addr), bonds_find(&bt_ctx.bonds, addr)->name);
+}
+
 static void on_state(const uint8_t *packet) {
     uint8_t state = btstack_event_state_get_state(packet);
     if (state == HCI_STATE_WORKING) {
@@ -147,6 +174,7 @@ static void on_state(const uint8_t *packet) {
         gap_local_bd_addr(addr);
         LOG_INFO("bt working, addr %s", bd_addr_to_str(addr));
         bt_le_refresh_reconnect(); // wait for bonded LE devices to advertise
+        bt_classic_hid_want_bonds(); // page Classic ones that don't come back
     } else if (state == HCI_STATE_OFF && bt_ctx.state == BT_STATE_WORKING) {
         bt_ctx.state = BT_STATE_FAILED;
         LOG_ERROR("bt stack went off");
@@ -162,6 +190,13 @@ static void hci_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
     case BTSTACK_EVENT_STATE: on_state(packet); break;
     case GAP_EVENT_INQUIRY_RESULT: on_inquiry_result(packet); break;
     case HCI_EVENT_PIN_CODE_REQUEST: on_pin_request(packet); break;
+    case HCI_EVENT_REMOTE_NAME_REQUEST_COMPLETE: on_remote_name(packet, size); break;
+    case HCI_EVENT_CONNECTION_REQUEST: {
+        bd_addr_t addr;
+        hci_event_connection_request_get_bd_addr(packet, addr);
+        bt_classic_hid_connection_request(addr);
+        break;
+    }
     case HCI_EVENT_USER_PASSKEY_NOTIFICATION: on_passkey(packet); break;
     case HCI_EVENT_ROLE_CHANGE:
         if (hci_event_role_change_get_status(packet) == 0) {
@@ -207,8 +242,10 @@ void bt_init(hub_t *hub, const settings_t *settings, bt_event_fn emit) {
     pairing_init(&bt_ctx.pairing, &k_pairing_io);
     bt_conns_init(&bt_ctx.conns);
     bonds_init(&bt_ctx.bonds);
+    reconnect_init(&bt_ctx.reconnect);
     load_bonds();
 
+    bt_dump_init();
     l2cap_init();
     sm_init();
     bt_classic_hid_init();
@@ -226,6 +263,10 @@ void bt_init(hub_t *hub, const settings_t *settings, bt_event_fn emit) {
     gap_set_default_link_policy_settings(LM_LINK_POLICY_ENABLE_SNIFF_MODE |
                                          LM_LINK_POLICY_ENABLE_ROLE_SWITCH);
     hci_set_master_slave_policy(HCI_ROLE_MASTER);
+    // Pages we start (pairing, reconnect) give up after 2.56 s, not the
+    // default 5.12 s: while paging, the radio isn't page scanning, so other
+    // keyboards can't reconnect.
+    gap_set_page_timeout(0x1000);
     bt_apply_settings(settings);
     // Page scan on so bonded keyboards can reconnect; discoverable only
     // while pairing.
@@ -268,18 +309,18 @@ static proto_st_t cmd_pair(const uint8_t addr[6], uint8_t atype) {
     proto_st_t st = pairing_pair(&bt_ctx.pairing, addr, atype, bt_now_ms());
     if (st != PROTO_ST_OK) return st;
     // PAIR always pairs afresh: a keyboard that was reset has lost its half
-    // of the old keys, and re-encrypting with ours would fail. (The link only
-    // comes up later in the run loop, so this is before any security step.)
-    const bond_t *b = bonds_find(&bt_ctx.bonds, addr);
-    if (b != NULL) {
-        bd_addr_t a;
-        memcpy(a, addr, 6);
-        if (bt_atype_is_le(b->atype)) {
-            gap_delete_bonding(b->atype == BT_ATYPE_LE_PUBLIC ? BD_ADDR_TYPE_LE_PUBLIC
-                                                              : BD_ADDR_TYPE_LE_RANDOM, a);
-        } else {
-            gap_drop_link_key_for_bd_addr(a);
-        }
+    // of the old keys, and re-encrypting with ours would fail. Also when no
+    // bond record exists: an earlier attempt may have left a key behind.
+    // (The link only comes up later in the run loop, before any security step.)
+    bd_addr_t a;
+    memcpy(a, addr, 6);
+    if (bt_atype_is_le(bt_ctx.pairing.target_atype)) {
+        gap_delete_bonding(bt_ctx.pairing.target_atype == BT_ATYPE_LE_PUBLIC
+                               ? BD_ADDR_TYPE_LE_PUBLIC
+                               : BD_ADDR_TYPE_LE_RANDOM,
+                           a);
+    } else {
+        gap_drop_link_key_for_bd_addr(a);
     }
     LOG_INFO("pairing with %s", bd_addr_to_str(addr));
     return PROTO_ST_OK;
@@ -296,6 +337,7 @@ static void forget_one(const uint8_t addr[6]) {
         gap_drop_link_key_for_bd_addr(a);
     }
     bonds_remove(&bt_ctx.bonds, a);
+    reconnect_cancel(&bt_ctx.reconnect, a);
     bt_le_refresh_reconnect();
     bt_emit_device_state(a, DEV_STATE_FORGOTTEN, 0, 0xFF);
     LOG_INFO("forgot %s", bd_addr_to_str(a));

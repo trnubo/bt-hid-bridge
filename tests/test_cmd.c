@@ -269,10 +269,11 @@ static void test_get_stats(void) {
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, r.status);
     TEST_ASSERT_FALSE(s_stats_reset);
     TEST_ASSERT_EQUAL_UINT8(PROTO_STATS_HEADER + 2 * PROTO_STATS_SLOT_SIZE, r.len);
-    TEST_ASSERT_EQUAL_UINT8(2, r.payload[16]);
-    TEST_ASSERT_EQUAL_UINT8(2, r.payload[17]);
-    TEST_ASSERT_EQUAL_UINT8(2, r.payload[18]);
-    TEST_ASSERT_EQUAL_UINT8(7, r.payload[19]);
+    TEST_ASSERT_EQUAL_UINT8(2, r.payload[16]);  // kbq_max
+    TEST_ASSERT_EQUAL_UINT8(0, r.payload[17]);  // busy_pct
+    TEST_ASSERT_EQUAL_UINT8(2, r.payload[18]);  // slots
+    TEST_ASSERT_EQUAL_UINT8(2, r.payload[19]);  // slot 0 kind
+    TEST_ASSERT_EQUAL_UINT8(7, r.payload[20]);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, run(request(PROTO_CMD_GET_STATS, 3, &reset, 1)).status);
     TEST_ASSERT_TRUE(s_stats_reset);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_VALUE, run(request(PROTO_CMD_GET_STATS, 4, &bad, 1)).status);

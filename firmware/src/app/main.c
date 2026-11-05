@@ -38,14 +38,15 @@ int main(void) {
     watchdog_enable(WATCHDOG_TIMEOUT_MS, true);
     LOG_INFO("init done");
 
-    uint32_t loop_start = time_us_32();
     for (;;) {
+        uint32_t start = time_us_32();
         cyw43_arch_poll();
         tud_task();
         app_task();
         watchdog_update();
-        uint32_t now = time_us_32();
-        app_loop_record(now - loop_start);
-        loop_start = now;
+        app_loop_record(time_us_32() - start);
+        // Sleep (WFE) until the CYW43 has work, or 1 ms: USB events wait at
+        // most one USB frame. Saves power, most of all during USB suspend.
+        if (!tud_task_event_ready()) cyw43_arch_wait_for_work_until(make_timeout_time_ms(1));
     }
 }

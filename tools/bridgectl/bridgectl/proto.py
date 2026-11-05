@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 
-PROTOCOL_VERSION = 4
+PROTOCOL_VERSION = 5
 FRAME_SIZE = 64
 HEADER_SIZE = 5
 PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE
@@ -87,6 +87,7 @@ SETTINGS = [
     SettingDef(3, "ble_supervision_ms", 2),
     SettingDef(4, "log_level", 1),
     SettingDef(5, "classic_led_mode", 1),  # 0 auto; 1..4 forced LED framing (diagnostics)
+    SettingDef(6, "classic_reconnect", 1),  # page bonded Classic devices after boot/link loss
 ]
 SETTINGS_BY_NAME = {s.name: s for s in SETTINGS}
 SETTINGS_BY_ID = {s.id: s for s in SETTINGS}
@@ -232,6 +233,8 @@ def is_le(atype: int) -> bool:
 
 
 def cod_kind(cod: int) -> str:
+    if cod == 0:
+        return "unknown"  # not seen in a scan
     if (cod >> 8) & 0x1F != 0x05:
         return "other"
     return {0: "peripheral", 1: "keyboard", 2: "mouse", 3: "keyboard+mouse"}[(cod >> 6) & 3]
@@ -347,22 +350,24 @@ class Stats:
     loop_max_us: int
     reports_ignored: int
     kbq_max: int
+    busy_pct: int
     slots: list  # [(kind, reports)]
 
     @property
-    def loop_avg_us(self) -> float:
+    def loop_period_us(self) -> float:
+        """Average time between passes (work + sleep)."""
         return self.window_ms * 1000.0 / self.loops if self.loops else 0.0
 
 
 def decode_stats(p: bytes) -> Stats:
-    if len(p) < 18:
+    if len(p) < 19:
         raise DecodeError("len", "GET_STATS payload too short")
     window, loops, loop_max, ignored = struct.unpack_from("<4I", p, 0)
-    n = p[17]
-    if len(p) < 18 + 5 * n:
+    n = p[18]
+    if len(p) < 19 + 5 * n:
         raise DecodeError("len", "GET_STATS slots truncated")
-    slots = [(p[18 + 5 * i], struct.unpack_from("<I", p, 19 + 5 * i)[0]) for i in range(n)]
-    return Stats(window, loops, loop_max, ignored, p[16], slots)
+    slots = [(p[19 + 5 * i], struct.unpack_from("<I", p, 20 + 5 * i)[0]) for i in range(n)]
+    return Stats(window, loops, loop_max, ignored, p[16], p[17], slots)
 
 
 def encode_pair(addr: bytes, atype: int | None = None) -> bytes:

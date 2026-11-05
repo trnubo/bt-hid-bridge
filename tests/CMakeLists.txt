@@ -62,6 +62,7 @@ bridge_test(test_pairing)
 bridge_test(test_bt_conn)
 bridge_test(test_bt_adv)
 bridge_test(test_loop_stats)
+bridge_test(test_reconnect)
 
 
 # Descriptor check: dump report descriptors, decode with hid-decode, diff

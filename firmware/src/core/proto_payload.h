@@ -58,7 +58,7 @@ typedef struct {
 // new measurement window after reading.
 #define PROTO_STATS_FLAG_RESET (1u << 0)
 #define PROTO_STATS_SLOTS_MAX 8u
-#define PROTO_STATS_HEADER 18u
+#define PROTO_STATS_HEADER 19u
 #define PROTO_STATS_SLOT_SIZE 5u
 
 typedef struct {
@@ -67,6 +67,7 @@ typedef struct {
     uint32_t loop_max_us;    // longest iteration in the window
     uint32_t reports_ignored;
     uint8_t kbq_max;         // keyboard state queue high-water mark (since boot)
+    uint8_t busy_pct;        // share of the window the loop was working, not sleeping
     uint8_t slots;           // entries in slot[] (BRIDGE_MAX_DEVICES)
     struct {
         uint8_t kind;        // dev_kind_t, 0 = free

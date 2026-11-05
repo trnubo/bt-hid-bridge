@@ -50,8 +50,9 @@ size_t proto_stats_encode(const proto_stats_t *st, uint8_t *out) {
     proto_put_u32(out + 8, st->loop_max_us);
     proto_put_u32(out + 12, st->reports_ignored);
     out[16] = st->kbq_max;
+    out[17] = st->busy_pct;
     uint8_t n = st->slots < PROTO_STATS_SLOTS_MAX ? st->slots : (uint8_t)PROTO_STATS_SLOTS_MAX;
-    out[17] = n;
+    out[18] = n;
     for (size_t i = 0; i < n; i++) {
         uint8_t *p = out + PROTO_STATS_HEADER + PROTO_STATS_SLOT_SIZE * i;
         p[0] = st->slot[i].kind;

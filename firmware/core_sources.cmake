@@ -17,6 +17,7 @@ set(BRIDGE_CORE_SOURCES
     ${BRIDGE_CORE_DIR}/loop_stats.c
     ${BRIDGE_CORE_DIR}/pairing.c
     ${BRIDGE_CORE_DIR}/proto.c
+    ${BRIDGE_CORE_DIR}/reconnect.c
     ${BRIDGE_CORE_DIR}/proto_bt.c
     ${BRIDGE_CORE_DIR}/proto_payload.c
     ${BRIDGE_CORE_DIR}/router.c

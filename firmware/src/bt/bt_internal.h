@@ -6,6 +6,7 @@
 #include "core/bonds.h"
 #include "core/bt_conn.h"
 #include "core/pairing.h"
+#include "core/reconnect.h"
 
 typedef struct {
     hub_t *hub;
@@ -15,11 +16,14 @@ typedef struct {
     pairing_t pairing;
     bt_conns_t conns;
     bonds_t bonds;
+    reconnect_t reconnect;
 } bt_ctx_t;
 
 extern bt_ctx_t bt_ctx;
 
 uint32_t bt_now_ms(void);
+// First input report on a connection: logs the reconnect latency once.
+void bt_note_first_report(bt_conn_t *c);
 uint16_t bt_lsto_slots(void);
 void bt_save_bonds(void);
 void bt_emit_device_state(const uint8_t addr[6], uint8_t state, uint8_t status, uint8_t slot);
@@ -36,6 +40,12 @@ void bt_classic_hid_disconnect_addr(const uint8_t addr[6]);
 void bt_classic_hid_task(uint32_t now_ms);
 void bt_classic_hid_role_change(const uint8_t addr[6], uint8_t role);
 void bt_classic_hid_reapply_lsto(void);
+void bt_classic_hid_connection_request(const uint8_t addr[6]); // HCI connection request (incoming)
+// Bonded Classic devices to try to reach after boot (bridge-initiated paging).
+void bt_classic_hid_want_bonds(void);
+
+// bt_dump.c: BTstack logs and HCI events into our log (debug level).
+void bt_dump_init(void);
 
 // bt_le_hid.c
 void bt_le_init(void);

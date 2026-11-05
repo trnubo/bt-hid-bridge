@@ -92,6 +92,7 @@ static void get_stats(proto_stats_t *st, bool reset) {
     st->loop_max_us = s_loop.max_us;
     st->reports_ignored = s_hub->counters.reports_ignored;
     st->kbq_max = s_hub->counters.kbq_max;
+    st->busy_pct = loop_stats_busy_pct(&s_loop, now);
     st->slots = BRIDGE_MAX_DEVICES;
     for (uint8_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
         const device_t *d = devices_get(&s_hub->devices, i);

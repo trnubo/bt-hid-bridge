@@ -33,6 +33,7 @@ typedef struct {
     uint16_t hids_cid;
     bool hids_started;
     bool new_pairing;       // SM pairing ran on this link (not just re-encryption)
+    uint32_t link_ms;       // connection complete (reconnect latency)
 } le_link_t;
 
 static le_link_t s_links[BRIDGE_MAX_DEVICES + 1u];
@@ -247,6 +248,7 @@ static void on_le_connection_complete(const uint8_t *packet) {
     memcpy(l->conn_addr, addr, 6);
     memcpy(l->id_addr, addr, 6);
     l->conn_atype = l->id_atype = atype;
+    l->link_ms = bt_now_ms();
     LOG_INFO("le: %s connected (handle 0x%04x, interval %u x 1.25 ms), securing",
              bd_addr_to_str(addr), handle,
              gap_subevent_le_connection_complete_get_conn_interval(packet));
@@ -404,6 +406,8 @@ static void on_hids_connected(const uint8_t *packet) {
         return;
     }
     c->con_handle = l->handle;
+    c->link_ms = l->link_ms;
+    c->open_ms = bt_now_ms();
     // Push the host's lock-key state on (re)connect (SPEC §5.5).
     bt_conn_led_request(c, bt_ctx.hub->usb.leds);
     bt_remember_bond(l->id_addr, l->id_atype, l->conn_addr, l->new_pairing);
@@ -437,6 +441,7 @@ static void on_hids_report(const uint8_t *packet) {
     switch (bt_le_boot_parse(id, rep, len, &r)) {
     case BT_LE_BOOT_KEYBOARD:
         hub_keyboard(bt_ctx.hub, c->slot, r.kbd.mods, r.kbd.keys, BT_BOOT_KEYS, bt_now_ms());
+        bt_note_first_report(c);
         break;
     case BT_LE_BOOT_MOUSE:
         // Not used until M6 (report mode): the one BLE mouse tested (Dell

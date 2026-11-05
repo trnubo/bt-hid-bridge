@@ -54,7 +54,7 @@ def main():
         " uint32_t words[12]; uint8_t devices, bt_state, pairing_state; uint8_t payload[59]; size_t len; }"
         " tv_status_t;",
         "typedef struct { const char *name; uint8_t force_6kro; uint16_t classic_supervision_ms,"
-        " ble_supervision_ms; uint8_t log_level, classic_led_mode; uint8_t payload[59]; size_t len; }"
+        " ble_supervision_ms; uint8_t log_level, classic_led_mode, classic_reconnect; uint8_t payload[59]; size_t len; }"
         " tv_settings_t;",
         "typedef struct { const char *name; uint8_t request[59]; size_t request_len; uint8_t status;"
         " uint8_t echo[59]; size_t echo_len; } tv_set_setting_t;",
@@ -65,7 +65,7 @@ def main():
         " const char *text;"
         " uint8_t payload[59]; size_t len; } tv_scan_result_t;",
         "typedef struct { const char *name; uint32_t window_ms, loops, loop_max_us, reports_ignored;"
-        " uint8_t kbq_max, slots; uint8_t kinds[8]; uint32_t reports[8]; uint8_t payload[59]; size_t len; }"
+        " uint8_t kbq_max, busy_pct, slots; uint8_t kinds[8]; uint32_t reports[8]; uint8_t payload[59]; size_t len; }"
         " tv_stats_t;",
         "typedef struct { const char *name; uint8_t addr[6]; uint32_t passkey; uint8_t payload[59]; size_t len; }"
         " tv_passkey_t;",
@@ -102,7 +102,8 @@ def main():
     emit_array(out, "tv_settings_t", "tv_settings", [
         f"{c_str(s['name'])}, {s['values']['force_6kro']}, {s['values']['classic_supervision_ms']}, "
         f"{s['values']['ble_supervision_ms']}, {s['values']['log_level']}, "
-        f"{s['values']['classic_led_mode']}, {bytes_field(s['payload'])}"
+        f"{s['values']['classic_led_mode']}, {s['values']['classic_reconnect']}, "
+        f"{bytes_field(s['payload'])}"
         for s in v["settings"]])
     emit_array(out, "tv_set_setting_t", "tv_set_settings", [
         f"{c_str(s['name'])}, {bytes_field(s['request'])}, {s['status']}, {bytes_field(s['echo'])}"
@@ -116,7 +117,7 @@ def main():
         kinds = [sl["kind"] for sl in e["slot"]] or [0]
         reports = [f"{sl['reports']}u" for sl in e["slot"]] or ["0u"]
         return (f"{c_str(e['name'])}, {e['window_ms']}u, {e['loops']}u, {e['loop_max_us']}u, "
-                f"{e['reports_ignored']}u, {e['kbq_max']}, {len(e['slot'])}, "
+                f"{e['reports_ignored']}u, {e['kbq_max']}, {e['busy_pct']}, {len(e['slot'])}, "
                 f"{{{', '.join(map(str, kinds))}}}, {{{', '.join(reports)}}}, "
                 f"{bytes_field(e['payload'])}")
 

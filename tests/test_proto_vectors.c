@@ -107,7 +107,7 @@ static void test_settings_encode(void) {
     for (size_t i = 0; i < TV_SETTINGS_COUNT; i++) {
         const tv_settings_t *v = &tv_settings[i];
         settings_t s = {v->force_6kro, v->classic_supervision_ms, v->ble_supervision_ms,
-                        v->log_level, v->classic_led_mode};
+                        v->log_level, v->classic_led_mode, v->classic_reconnect};
         uint8_t out[PROTO_PAYLOAD_MAX];
         TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, settings_encode_all(&s, out, sizeof out),
                                          v->name);
@@ -144,6 +144,7 @@ static void test_stats(void) {
             .loop_max_us = v->loop_max_us,
             .reports_ignored = v->reports_ignored,
             .kbq_max = v->kbq_max,
+            .busy_pct = v->busy_pct,
             .slots = v->slots,
         };
         for (size_t k = 0; k < v->slots; k++) {

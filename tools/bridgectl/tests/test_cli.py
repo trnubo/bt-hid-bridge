@@ -10,14 +10,14 @@ from bridgectl.client import Client, DeviceError, TimeoutError_
 from bridgectl.proto import Frame
 
 SETTING_LIMITS = {1: (1, 0, 1), 2: (2, 500, 32000), 3: (2, 500, 32000), 4: (1, 0, 4),
-                  5: (1, 0, 4)}
+                  5: (1, 0, 4), 6: (1, 0, 1)}
 
 
 class FakeDevice:
     """Minimal firmware model: replies to requests, emits log events."""
 
     def __init__(self):
-        self.settings = {1: 0, 2: 2000, 3: 2000, 4: 1, 5: 0}
+        self.settings = {1: 0, 2: 2000, 3: 2000, 4: 1, 5: 0, 6: 1}
         self.subscribed = False
         self.rebooted = None
         self.out = deque()
@@ -58,7 +58,7 @@ class FakeDevice:
             if bytes(req.payload) == b"\x01":
                 self.stats_resets += 1
             body = (10000).to_bytes(4, "little") + (200000).to_bytes(4, "little")
-            body += (1500).to_bytes(4, "little") + (7).to_bytes(4, "little") + bytes([1, 4])
+            body += (1500).to_bytes(4, "little") + (7).to_bytes(4, "little") + bytes([1, 12, 4])
             body += b"".join(bytes([k]) + r.to_bytes(4, "little") for k, r in self.slot_reports)
             return 0, body
         if req.cmd == proto.CMD_SCAN_START:
@@ -163,7 +163,7 @@ def test_settings_and_set(capsys):
     assert run(dev, "set", "force_6kro", "on") == 0
     assert run(dev, "set", "log_level", "debug") == 0
     assert run(dev, "set", "classic_supervision_ms", "0x5dc") == 0
-    assert dev.settings == {1: 1, 2: 1500, 3: 2000, 4: 0, 5: 0}
+    assert dev.settings == {1: 1, 2: 1500, 3: 2000, 4: 0, 5: 0, 6: 1}
     capsys.readouterr()
     assert run(dev, "--json", "settings") == 0
     assert json.loads(capsys.readouterr().out)["classic_supervision_ms"] == 1500
@@ -329,7 +329,8 @@ def test_stats_and_bench(capsys):
     dev = FakeDevice()
     assert run(dev, "stats") == 0
     out = capsys.readouterr().out
-    assert "avg 50 us, max 1500 us" in out and "slot 1        ble" in out
+    assert "busy 12%, longest pass 1500 us" in out and "one per 50 us" in out
+    assert "slot 1        ble" in out
     assert run(dev, "--json", "stats", "--reset") == 0
     data = json.loads(capsys.readouterr().out)
     assert data["kbq_max"] == 1 and data["slots"][0] == {"kind": "classic", "reports": 100}

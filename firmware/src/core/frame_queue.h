@@ -1,6 +1,8 @@
 // Outgoing config-interface frames (responses and events), already encoded.
 // Fixed-size ring; events never take the last FQ_RESPONSE_RESERVE slots, so a
-// burst of log events can't block a command response.
+// burst of log events can't block a command response, and LOG events leave
+// FQ_EVENT_RESERVE more for the other events (a debug-log burst must not
+// drop a PAIRING_PASSKEY).
 #ifndef CORE_FRAME_QUEUE_H
 #define CORE_FRAME_QUEUE_H
 
@@ -10,8 +12,9 @@
 
 #include "core/proto.h"
 
-#define FQ_SLOTS 16u
+#define FQ_SLOTS 64u // debug logs come in bursts (BTstack); 4 KB
 #define FQ_RESPONSE_RESERVE 2u
+#define FQ_EVENT_RESERVE 6u
 
 typedef struct {
     uint8_t frames[FQ_SLOTS][PROTO_FRAME_SIZE];

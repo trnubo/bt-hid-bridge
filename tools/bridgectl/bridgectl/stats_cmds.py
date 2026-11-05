@@ -10,8 +10,8 @@ from . import proto
 def _format(st: proto.Stats, status: proto.Status, dropped: int | None = None) -> str:
     secs = st.window_ms / 1000.0
     lines = [f"window        {secs:.1f} s",
-             f"main loop     avg {st.loop_avg_us:.0f} us, max {st.loop_max_us} us "
-             f"({st.loops} loops)",
+             f"main loop     busy {st.busy_pct}%, longest pass {st.loop_max_us} us "
+             f"({st.loops} passes, one per {st.loop_period_us:.0f} us)",
              f"kb queue max  {st.kbq_max} (states waiting for a USB poll; 8 = overflow)",
              f"ignored       {st.reports_ignored} reports (unused report IDs; expected)",
              f"dropped       {status.counters['reports_dropped'] if dropped is None else dropped}"
@@ -25,7 +25,8 @@ def _format(st: proto.Stats, status: proto.Status, dropped: int | None = None) -
 
 
 def _data(st: proto.Stats, status: proto.Status) -> dict:
-    return {"window_ms": st.window_ms, "loops": st.loops, "loop_avg_us": round(st.loop_avg_us, 1),
+    return {"window_ms": st.window_ms, "loops": st.loops, "busy_pct": st.busy_pct,
+            "loop_period_us": round(st.loop_period_us, 1),
             "loop_max_us": st.loop_max_us, "kbq_max": st.kbq_max,
             "reports_ignored": st.reports_ignored,
             "reports_dropped": status.counters["reports_dropped"],

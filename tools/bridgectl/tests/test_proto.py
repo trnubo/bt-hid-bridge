@@ -149,16 +149,17 @@ def test_bt_request_payloads(v):
 @pytest.mark.parametrize("v", VECTORS["stats"], ids=lambda v: v["name"])
 def test_stats(v):
     s = proto.decode_stats(bytes.fromhex(v["payload"]))
-    assert (s.window_ms, s.loops, s.loop_max_us, s.reports_ignored, s.kbq_max) == (
-        v["window_ms"], v["loops"], v["loop_max_us"], v["reports_ignored"], v["kbq_max"])
+    assert (s.window_ms, s.loops, s.loop_max_us, s.reports_ignored, s.kbq_max, s.busy_pct) == (
+        v["window_ms"], v["loops"], v["loop_max_us"], v["reports_ignored"], v["kbq_max"],
+        v["busy_pct"])
     assert s.slots == [(sl["kind"], sl["reports"]) for sl in v["slot"]]
 
 
 def test_stats_truncated():
     with pytest.raises(proto.DecodeError):
-        proto.decode_stats(bytes(17))
+        proto.decode_stats(bytes(18))
     with pytest.raises(proto.DecodeError):
-        proto.decode_stats(bytes(17) + b"\x02" + bytes(5))  # says 2 slots, has 1
+        proto.decode_stats(bytes(18) + b"\x02" + bytes(5))  # says 2 slots, has 1
 
 
 def test_device_kind():

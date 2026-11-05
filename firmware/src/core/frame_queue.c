@@ -37,7 +37,8 @@ bool fq_push_event(frame_queue_t *q, uint8_t event, const uint8_t *payload, size
     memcpy(f.payload, payload, f.len);
     // The seq advances even for a dropped event, so the host sees the gap.
     q->event_seq++;
-    return push(q, &f, FQ_RESPONSE_RESERVE);
+    size_t reserve = FQ_RESPONSE_RESERVE + (event == PROTO_EVT_LOG ? FQ_EVENT_RESERVE : 0u);
+    return push(q, &f, reserve);
 }
 
 const uint8_t *fq_peek(const frame_queue_t *q) {

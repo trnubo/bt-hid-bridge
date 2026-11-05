@@ -213,7 +213,7 @@ picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
 - Only HID devices are accepted. Reject other connection attempts.
 
 ### 6.3 HID data
-- Classic: BTstack HID host (see `hid_host_demo.c`). M3 uses boot protocol; M6 adds report protocol with report-descriptor parsing for media keys and devices that refuse boot protocol.
+- Classic: BTstack HID host (see `hid_host_demo.c`). M3 uses boot protocol; M6 adds report protocol with report-descriptor parsing for media keys and devices that refuse boot protocol. Outgoing connections use BTstack's report mode (SDP, control and interrupt channels) and then send SET_PROTOCOL(boot): BTstack's boot mode sends SET_PROTOCOL before opening the interrupt channel, and the Apple Magic Keyboard doesn't answer until both channels exist.
 - Some keyboards accept `SET_PROTOCOL(boot)` but keep sending report-protocol framing (Keychron K10 Pro: keyboard reports as ID 1 with the boot layout, plus other report IDs). Once a connection shows ID-1 framing, only ID 1 is parsed as a keyboard report; other IDs are dropped (counted) until M6, never read as boot reports.
 - BLE: BTstack HIDS client (HID over GATT). M4 uses boot protocol (boot keyboard reports, LEDs via the boot keyboard output report); M6 adds report mode with the device's report map, for media keys, mice and devices without working boot reports. Vendors rarely test BLE boot mode (desktop OSes use report mode): the Dell Mouse accepts boot protocol but sends a fixed, meaningless boot mouse report, so BLE boot mouse reports are ignored (counted) and report mode should be preferred in M6, with boot as the fallback.
 - All report parsing lives in core/ (pure functions over byte buffers) and is fuzzed.
@@ -221,10 +221,11 @@ picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
 ### 6.4 Connection management
 - Page scan always on (bridge connectable) so bonded Classic keyboards can reconnect by paging it. Not discoverable except while pairing.
 - Accept incoming HID connections from bonded devices.
-- For bonded devices that do not reconnect on their own, the bridge pages them with backoff.
+- For bonded devices that do not reconnect on their own, the bridge pages them with backoff (core/reconnect.c, setting `classic_reconnect`): after boot or a link loss, a 3 s grace period for the device to come back itself, then pages one device at a time, backoff 1 s doubling to 60 s, for at most 5 minutes (a switched-off keyboard isn't paged forever). Pages time out after 2.56 s (not 5.12 s), since the radio doesn't page scan while paging.
 - BLE: the bridge is always the central and never advertises. Bonded BLE devices are kept in the controller's filter accept list and the bridge connects whenever one of them advertises. Devices using resolvable private addresses need the controller's address resolution (BTstack `ENABLE_LE_PRIVACY_ADDRESS_RESOLUTION`; used when the controller supports it). This background connect is paused while a pairing scan or pairing connect runs (one outgoing LE connection at a time in BTstack), and while the device table is full (a refused device would advertise again at once: a connect/refuse loop); it resumes when a slot frees.
 - `PAIR` always pairs afresh, deleting any old keys for that address first (a reset keyboard has lost its half).
-- Reconnect latency (keypress on an idle keyboard → key typed) is a key metric, measured in M5.
+- Reconnect latency (keypress on an idle keyboard → key typed) is a key metric, measured in M5. The firmware logs `latency: slot N first report X ms after first contact (HID open at Y ms)`, from the incoming connection request (or our page / LE connection) to the first input report.
+- The main loop sleeps (WFE via `cyw43_arch_wait_for_work_until`, 1 ms timeout) when there is no work; Bluetooth work wakes it at once, USB events wait at most 1 ms.
 
 ## 7. Config protocol (vendor HID interface)
 
@@ -359,6 +360,14 @@ Each milestone ends with: CI green, `docs/hw-tests/Mx.md` written, human hardwar
 - Static web page (Chromium WebHID) implementing the same protocol: status, scan/pair with passkey display, forget, settings, logs.
 - Proposed: a button fallback for machines without a browser (e.g. long-press BOOTSEL to enter pairing for the first HID device found; longer press to forget all bonds). Confirm with the human before building.
 - **Acceptance:** full pairing flow works from the web page with no CLI.
+
+### M8: Device battery levels
+- Read each connected device's battery charge and report it through the config protocol, `bridgectl` and the WebHID page.
+- BLE: GATT Battery Service (0x180F, Battery Level characteristic, notifications where supported).
+- Classic: HID battery reports where the device sends them (e.g. Apple keyboards send report ID 0x90 unprompted; others use a Battery Strength usage, page 0x06 usage 0x20, in their report descriptor, so this builds on M6's descriptor parser). Devices without one report "unknown".
+- Protocol: battery level per device in `LIST_DEVICES` (or a new command), plus a `DEVICE_STATE`-style event when it changes; `bridgectl devices` shows it; the WebHID page shows it per device, with a low-battery warning.
+- Never invent a level: only what the device reports, with when it was last reported.
+- **Acceptance:** the Apple Magic Keyboard (Classic) and a BLE device show battery levels in the CLI and the web page that match what macOS or the device itself reports, within a few percent; a device without battery reporting shows "unknown".
 
 ## 10. Embedded coding rules
 

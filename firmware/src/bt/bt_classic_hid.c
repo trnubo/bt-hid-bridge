@@ -8,13 +8,63 @@
 #include "core/bt_report.h"
 #include "core/log.h"
 
-// Report-protocol descriptors arrive in M6; boot mode doesn't fetch one.
-static uint8_t s_descriptor_storage[300];
+// Report descriptors (from SDP on outgoing connects; parsed from M6).
+static uint8_t s_descriptor_storage[1024];
+
+// Outgoing connects (pairing, reconnect pages) use BTstack's report mode:
+// SDP, then control *and* interrupt channel, then we ask for boot protocol
+// ourselves. BTstack's boot mode sends SET_PROTOCOL as soon as the control
+// channel is up and only opens the interrupt channel after the reply; the
+// Apple Magic Keyboard never replies before both channels exist, so that
+// stalled until the keyboard gave up (docs/hw-tests/M5.md). Keyboards that
+// ignore SET_PROTOCOL still work: report-ID framing is detected (§6.3).
+#define OUTGOING_MODE HID_PROTOCOL_MODE_REPORT
 // BTstack keeps a pointer to an outgoing report until the channel can send,
 // so each connection's LED byte needs storage that outlives the call.
 static uint8_t s_led_tx[BRIDGE_MAX_DEVICES];
 
 #define RAW_REPORTS_LOGGED 3u // per connection, for diagnosing report framing
+
+// When each link was first heard of (incoming connection request, or our
+// page), for the reconnect latency log. Looked up when the HID channel opens.
+typedef struct {
+    bool used;
+    uint8_t addr[6];
+    uint32_t ms;
+} link_start_t;
+static link_start_t s_link_start[BRIDGE_MAX_DEVICES + 1u];
+static uint8_t s_link_next;
+
+static void note_link_start(const uint8_t addr[6]) {
+    link_start_t *e = NULL;
+    for (size_t i = 0; i < sizeof s_link_start / sizeof s_link_start[0]; i++) {
+        if (s_link_start[i].used && memcmp(s_link_start[i].addr, addr, 6) == 0) e = &s_link_start[i];
+    }
+    if (e == NULL) {
+        e = &s_link_start[s_link_next];
+        s_link_next = (uint8_t)((s_link_next + 1u) % (sizeof s_link_start / sizeof s_link_start[0]));
+    }
+    e->used = true;
+    memcpy(e->addr, addr, 6);
+    e->ms = bt_now_ms();
+}
+
+static uint32_t take_link_start(const uint8_t addr[6], uint32_t fallback) {
+    for (size_t i = 0; i < sizeof s_link_start / sizeof s_link_start[0]; i++) {
+        link_start_t *e = &s_link_start[i];
+        if (e->used && memcmp(e->addr, addr, 6) == 0) {
+            e->used = false;
+            return e->ms;
+        }
+    }
+    return fallback;
+}
+
+static void pending_set(const uint8_t addr[6], uint16_t cid);
+
+void bt_classic_hid_connection_request(const uint8_t addr[6]) {
+    note_link_start(addr);
+}
 
 static bool is_bonded(bd_addr_t addr) {
     link_key_t key;
@@ -26,14 +76,44 @@ bool bt_classic_hid_connect(const uint8_t addr[6]) {
     bd_addr_t a;
     memcpy(a, addr, 6);
     uint16_t cid;
-    uint8_t st = hid_host_connect(a, HID_PROTOCOL_MODE_BOOT, &cid);
-    if (st != ERROR_CODE_SUCCESS) LOG_WARN("hid connect %s failed 0x%02x", bd_addr_to_str(a), st);
-    return st == ERROR_CODE_SUCCESS;
+    uint8_t st = hid_host_connect(a, OUTGOING_MODE, &cid);
+    if (st != ERROR_CODE_SUCCESS) {
+        LOG_WARN("hid connect %s failed 0x%02x", bd_addr_to_str(a), st);
+        return false;
+    }
+    note_link_start(addr);
+    pending_set(addr, cid);
+    return true;
+}
+
+// Outgoing HID connection not yet open (pairing or reconnect page), so a
+// timeout can abort it: otherwise BTstack keeps it and refuses new connects
+// to that address.
+static struct {
+    bool used;
+    uint8_t addr[6];
+    uint16_t cid;
+} s_pending;
+
+static void pending_set(const uint8_t addr[6], uint16_t cid) {
+    s_pending.used = true;
+    memcpy(s_pending.addr, addr, 6);
+    s_pending.cid = cid;
+}
+
+static void pending_clear(const uint8_t addr[6]) {
+    if (s_pending.used && memcmp(s_pending.addr, addr, 6) == 0) s_pending.used = false;
 }
 
 void bt_classic_hid_disconnect_addr(const uint8_t addr[6]) {
     bt_conn_t *c = bt_conn_by_addr(&bt_ctx.conns, addr);
-    if (c != NULL && !c->le) hid_host_disconnect(c->cid);
+    if (c != NULL && !c->le) {
+        hid_host_disconnect(c->cid);
+    } else if (s_pending.used && memcmp(s_pending.addr, addr, 6) == 0) {
+        LOG_INFO("hid: aborting connection to %s", bd_addr_to_str(addr));
+        hid_host_disconnect(s_pending.cid);
+        s_pending.used = false;
+    }
 }
 
 static void on_incoming(const uint8_t *packet) {
@@ -55,11 +135,23 @@ static void on_opened(const uint8_t *packet) {
     uint8_t status = hid_subevent_connection_opened_get_status(packet);
     uint16_t cid = hid_subevent_connection_opened_get_hid_cid(packet);
     bool target = pairing_is_target(&bt_ctx.pairing, addr);
+    uint32_t now = bt_now_ms();
+    uint32_t link_ms = take_link_start(addr, now);
+    pending_clear(addr);
     if (status != ERROR_CODE_SUCCESS) {
-        LOG_WARN("hid: %s failed, status 0x%02x", bd_addr_to_str(addr), status);
+        bool paging = bt_ctx.reconnect.busy && memcmp(bt_ctx.reconnect.busy_addr, addr, 6) == 0;
+        if (paging) {
+            // A switched-off keyboard: expected, keep it quiet.
+            LOG_DEBUG("reconnect: %s not reachable (0x%02x)", bd_addr_to_str(addr), status);
+        } else {
+            LOG_WARN("hid: %s failed, status 0x%02x", bd_addr_to_str(addr), status);
+        }
+        reconnect_result(&bt_ctx.reconnect, addr, false, now);
         pairing_finished(&bt_ctx.pairing, addr, status);
         return;
     }
+    reconnect_result(&bt_ctx.reconnect, addr, true, now);
+    reconnect_cancel(&bt_ctx.reconnect, addr);
     int slot = hub_connect(bt_ctx.hub, DEV_KIND_CLASSIC);
     bt_conn_t *c = slot >= 0 ? bt_conn_open(&bt_ctx.conns, false, cid, addr, (uint8_t)slot) : NULL;
     if (c == NULL) {
@@ -72,6 +164,14 @@ static void on_opened(const uint8_t *packet) {
     // Push the host's lock-key state on (re)connect (SPEC §5.5).
     bt_conn_led_request(c, bt_ctx.hub->usb.leds);
     c->con_handle = hid_subevent_connection_opened_get_con_handle(packet);
+    // Boot protocol (M3..M5 parse boot reports). Already requested on
+    // incoming connections (DISALLOWED then, harmless).
+    {
+        uint8_t ps = hid_host_send_set_protocol_mode(cid, HID_PROTOCOL_MODE_BOOT);
+        LOG_DEBUG("hid: slot %u SET_PROTOCOL(boot) -> 0x%02x", c->slot, ps);
+    }
+    c->link_ms = link_ms;
+    c->open_ms = now;
     // Only the central sets the supervision timeout. Keyboards that page us
     // to reconnect usually switch roles after the link is up, and BTstack only
     // writes the timeout at connection complete, so we do it ourselves.
@@ -82,6 +182,9 @@ static void on_opened(const uint8_t *packet) {
                  c->slot);
     }
     bt_remember_bond(addr, BT_ATYPE_CLASSIC, addr, target);
+    // Paired without a scan that saw its name (e.g. after a reboot): ask it.
+    const bond_t *b = bonds_find(&bt_ctx.bonds, addr);
+    if (b != NULL && b->name[0] == '\0') (void)gap_remote_name_request(addr, 0x01, 0);
     pairing_finished(&bt_ctx.pairing, addr, 0);
     bt_emit_device_state(addr, DEV_STATE_CONNECTED, 0, c->slot);
     LOG_INFO("hid: %s connected, slot %u", bd_addr_to_str(addr), c->slot);
@@ -93,6 +196,10 @@ static void on_closed(const uint8_t *packet) {
     if (c == NULL) return;
     // Releases anything the keyboard held (stuck-key prevention, SPEC §5.4).
     hub_disconnect(bt_ctx.hub, c->slot);
+    // Still bonded (not forgotten): try to get it back if it doesn't page us.
+    if (bonds_find(&bt_ctx.bonds, c->addr) != NULL) {
+        reconnect_want(&bt_ctx.reconnect, c->addr, bt_now_ms());
+    }
     bt_emit_device_state(c->addr, DEV_STATE_DISCONNECTED, 0, c->slot);
     LOG_INFO("hid: %s disconnected", bd_addr_to_str(c->addr));
     bt_conn_close(c);
@@ -122,6 +229,42 @@ static void on_report(const uint8_t *packet) {
         LOG_INFO("hid: slot %u sends report-protocol framing (ID 1)", c->slot);
     }
     hub_keyboard(bt_ctx.hub, c->slot, kb.mods, kb.keys, BT_BOOT_KEYS, bt_now_ms());
+    bt_note_first_report(c);
+}
+
+void bt_classic_hid_want_bonds(void) {
+    uint32_t now = bt_now_ms();
+    for (size_t i = 0; i < bt_ctx.bonds.count; i++) {
+        const bond_t *b = &bt_ctx.bonds.entry[i];
+        if (b->atype == BT_ATYPE_CLASSIC && bt_conn_by_addr(&bt_ctx.conns, b->addr) == NULL) {
+            reconnect_want(&bt_ctx.reconnect, b->addr, now);
+        }
+    }
+}
+
+// Bridge-initiated paging (SPEC §6.4): one bonded device at a time.
+static void reconnect_task(uint32_t now_ms) {
+    bool can_page = bt_ctx.state == BT_STATE_WORKING && bt_ctx.settings->classic_reconnect &&
+                    bt_ctx.pairing.state == PAIRING_IDLE &&
+                    devices_count(&bt_ctx.hub->devices) < BRIDGE_MAX_DEVICES;
+    uint8_t a[6];
+    if (!reconnect_due(&bt_ctx.reconnect, now_ms, can_page, a)) return;
+    if (bt_conn_by_addr(&bt_ctx.conns, a) != NULL) {
+        reconnect_result(&bt_ctx.reconnect, a, true, now_ms); // already back
+        return;
+    }
+    bd_addr_t addr;
+    memcpy(addr, a, 6);
+    uint16_t cid;
+    uint8_t st = hid_host_connect(addr, OUTGOING_MODE, &cid);
+    if (st != ERROR_CODE_SUCCESS) {
+        // e.g. it is connecting to us right now
+        reconnect_result(&bt_ctx.reconnect, a, false, now_ms);
+        return;
+    }
+    note_link_start(a);
+    pending_set(a, cid);
+    LOG_INFO("reconnect: paging %s", bd_addr_to_str(addr));
 }
 
 static void on_set_report_response(const uint8_t *packet) {
@@ -145,6 +288,11 @@ static void hid_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
     case HID_SUBEVENT_CONNECTION_CLOSED: on_closed(packet); break;
     case HID_SUBEVENT_REPORT: on_report(packet); break;
     case HID_SUBEVENT_SET_REPORT_RESPONSE: on_set_report_response(packet); break;
+    case HID_SUBEVENT_SET_PROTOCOL_RESPONSE:
+        LOG_INFO("hid: SET_PROTOCOL handshake 0x%02x, protocol %u",
+                 hid_subevent_set_protocol_response_get_handshake_status(packet),
+                 hid_subevent_set_protocol_response_get_protocol_mode(packet));
+        break;
     default: break;
     }
 }
@@ -184,6 +332,7 @@ void bt_set_device_leds(uint8_t slot, uint8_t leds) {
 }
 
 void bt_classic_hid_task(uint32_t now_ms) {
+    reconnect_task(now_ms);
     for (size_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
         bt_conn_t *c = &bt_ctx.conns.conn[i];
         if (!c->used || c->le) continue;

@@ -1,7 +1,9 @@
 # Config protocol
 
-Version **4**.
+Version **5**.
 
+Changes from 4: setting 6 `classic_reconnect`; Stats gained `busy_pct` at
+offset 17 (slot count moves to 18, slots start at 19).
 Changes from 3: an address type byte in SCAN_RESULT (after the address) and
 in the device entry (after the address); PAIR takes an optional address type;
 GET_STATS (0x08); `reports_dropped` no longer counts reports the firmware
@@ -75,7 +77,7 @@ On any error the response payload is empty.
 | 0x05 | REBOOT_BOOTSEL | none | none; reboots into the UF2 bootloader |
 | 0x06 | GET_SETTINGS | none | Settings list |
 | 0x07 | SET_SETTING | one Settings entry | the stored entry, echoed |
-| 0x08 | GET_STATS | none, or `[flags u8]`: bit 0 starts a new window after reading | Stats (18 + 5 per slot bytes). BAD_VALUE for unknown flag bits |
+| 0x08 | GET_STATS | none, or `[flags u8]`: bit 0 starts a new window after reading | Stats (19 + 5 per slot bytes). BAD_VALUE for unknown flag bits |
 | 0x10 | INJECT | see below; debug builds only | see below |
 | 0x20 | SCAN_START | `[seconds u8]` 1..60 | none; Classic inquiry and BLE scan together. SCAN_RESULT events, then DEVICE_STATE "scan complete" after the given time. BUSY while pairing or Bluetooth isn't up; BAD_VALUE for 0 or > 60. Bonded BLE devices can't reconnect while a scan runs |
 | 0x21 | SCAN_STOP | none | none |
@@ -150,12 +152,13 @@ flag bit 0.
 | Offset | Size | Field |
 | --- | --- | --- |
 | 0 | 4 | window_ms: length of the window so far |
-| 4 | 4 | loops: main-loop passes in the window |
-| 8 | 4 | loop_max_us: longest pass in the window |
+| 4 | 4 | loops: main-loop passes in the window (the loop sleeps between passes when idle, so window / loops is the pass period) |
+| 8 | 4 | loop_max_us: longest pass (busy time, excluding the sleep) in the window |
 | 12 | 4 | reports_ignored: device reports not used (other report IDs, malformed); expected with some devices, since boot |
 | 16 | 1 | kbq_max: keyboard state queue high-water mark since boot (8 = it overflowed; see `reports_dropped`) |
-| 17 | 1 | slots: device table size (BRIDGE_MAX_DEVICES, at most 8) |
-| 18 | 5 × slots | per slot: `[kind u8][reports u32]`: kind as INJECT GET (0 free); reports accepted since the device connected |
+| 17 | 1 | busy_pct: share of the window spent working rather than sleeping, 0..100 |
+| 18 | 1 | slots: device table size (BRIDGE_MAX_DEVICES, at most 8) |
+| 19 | 5 × slots | per slot: `[kind u8][reports u32]`: kind as INJECT GET (0 free); reports accepted since the device connected |
 
 ### Settings
 
@@ -169,6 +172,7 @@ GET_SETTINGS returns every setting in id order.
 | 3 | ble_supervision_ms | 2 | 500..32000 | 2000 | supervision timeout requested for new BLE links (the keyboard may later negotiate its own) |
 | 4 | log_level | 1 | 0..4 | 1 | 0 debug, 1 info, 2 warn, 3 error, 4 none. Release builds compile debug out |
 | 5 | classic_led_mode | 1 | 0..4 | 0 | Classic LED output framing: 0 auto (match the keyboard's input reports), 1 interrupt no ID, 2 interrupt ID 1, 3 SET_REPORT no ID, 4 SET_REPORT ID 1. Diagnostics |
+| 6 | classic_reconnect | 1 | 0..1 | 1 | page bonded Classic devices that don't reconnect by themselves: after boot or a link loss, 3 s grace, then backoff 1 s doubling to 60 s, for 5 minutes (M5) |
 
 Settings are saved to flash (BTstack's TLV store, tag `BRST`) on every
 change and loaded at boot; firmware updates keep them. SET_SETTING errors: UNSUPPORTED for an unknown id, BAD_LENGTH if

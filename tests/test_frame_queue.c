@@ -42,25 +42,32 @@ static void test_events_leave_room_for_responses(void) {
     const uint8_t p[] = {1};
     size_t pushed = 0;
     while (fq_push_event(&q, PROTO_EVT_LOG, p, sizeof p)) pushed++;
-    TEST_ASSERT_EQUAL_size_t(FQ_SLOTS - FQ_RESPONSE_RESERVE, pushed);
+    TEST_ASSERT_EQUAL_size_t(FQ_SLOTS - FQ_RESPONSE_RESERVE - FQ_EVENT_RESERVE, pushed);
     TEST_ASSERT_EQUAL_UINT32(1, q.dropped);
+    // Other events still fit after a log burst (e.g. PAIRING_PASSKEY)...
+    for (size_t i = 0; i < FQ_EVENT_RESERVE; i++) {
+        TEST_ASSERT_TRUE(fq_push_event(&q, PROTO_EVT_PAIRING_PASSKEY, p, sizeof p));
+    }
+    TEST_ASSERT_FALSE(fq_push_event(&q, PROTO_EVT_DEVICE_STATE, p, sizeof p));
+    // ...and responses after that.
     proto_frame_t r = response(9);
     TEST_ASSERT_TRUE(fq_push_response(&q, &r));
     TEST_ASSERT_TRUE(fq_push_response(&q, &r));
     TEST_ASSERT_FALSE(fq_push_response(&q, &r));
-    TEST_ASSERT_EQUAL_UINT32(2, q.dropped);
+    TEST_ASSERT_EQUAL_UINT32(3, q.dropped);
 }
 
 static void test_event_seq_increments_even_on_drop(void) {
     const uint8_t p[] = {1};
     for (size_t i = 0; i < FQ_SLOTS; i++) (void)fq_push_event(&q, PROTO_EVT_LOG, p, 1);
-    // 14 queued (seq 0..13), 2 dropped (seq 14, 15); next queued gets seq 16.
-    for (size_t i = 0; i < FQ_SLOTS - FQ_RESPONSE_RESERVE; i++) fq_pop(&q);
+    // Some queued, the rest dropped; seq counted every one, so the next
+    // queued event gets seq FQ_SLOTS.
+    while (fq_count(&q) > 0) fq_pop(&q);
     TEST_ASSERT_TRUE(fq_push_event(&q, PROTO_EVT_LOG, p, 1));
     const uint8_t *f = fq_peek(&q);
     TEST_ASSERT_EQUAL_UINT8(PROTO_TYPE_EVENT, f[0]);
     TEST_ASSERT_EQUAL_UINT8(PROTO_EVT_LOG, f[1]);
-    TEST_ASSERT_EQUAL_UINT8(16, f[2]);
+    TEST_ASSERT_EQUAL_UINT8((uint8_t)FQ_SLOTS, f[2]);
 }
 
 static void test_wraparound(void) {

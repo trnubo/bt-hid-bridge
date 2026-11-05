@@ -24,6 +24,11 @@ typedef struct {
     bool lsto_pending;     // supervision timeout still to be written
     bool reports_have_id;  // input reports carry report ID 1 (report protocol)
     uint8_t raw_logged;    // first input reports logged for diagnosis
+    // Reconnect latency (M5): first radio contact (connection request or
+    // our page / LE connect) -> HID channel open -> first input report.
+    uint32_t link_ms;
+    uint32_t open_ms;
+    bool first_report_seen;
     bool led_pending;      // led_value not yet delivered
     bool led_in_flight;    // SET_REPORT sent, waiting for the handshake
     uint8_t led_value;

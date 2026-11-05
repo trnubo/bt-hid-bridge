@@ -16,6 +16,12 @@ static void test_window(void) {
     TEST_ASSERT_EQUAL_UINT32(3, s.loops);
     TEST_ASSERT_EQUAL_UINT32(900, s.max_us);
     TEST_ASSERT_EQUAL_UINT32(500, loop_stats_window_ms(&s, 1500));
+    TEST_ASSERT_EQUAL_UINT8(0, loop_stats_busy_pct(&s, 1500)); // 1 ms busy of 500
+    loop_stats_record(&s, 249000);
+    TEST_ASSERT_EQUAL_UINT8(50, loop_stats_busy_pct(&s, 1500));
+    loop_stats_record(&s, 900000);
+    TEST_ASSERT_EQUAL_UINT8(100, loop_stats_busy_pct(&s, 1500)); // clamped
+    TEST_ASSERT_EQUAL_UINT8(0, loop_stats_busy_pct(&s, 1000));   // empty window
     loop_stats_reset(&s, 1500);
     TEST_ASSERT_EQUAL_UINT32(0, s.loops);
     TEST_ASSERT_EQUAL_UINT32(0, s.max_us);
