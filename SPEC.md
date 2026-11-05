@@ -401,11 +401,12 @@ SECURITY.md was written after M9; docs/investigations/security-audit.md checks t
 - **Acceptance:** all four test devices pair (passkey where they can) and reconnect as before; pairing a bonded address outside a window is refused (host tests; on hardware only if a spoofing device is available, docs/investigations/security-audit.md); PAIR, FORGET and BOOTSEL wait for the button and are refused without it; a Release build logs no report contents and has no reset interface.
 
 ### M11: Security hardening (P2)
-- Request MITM protection on Classic and LE (G8); record per bond what the pairing achieved (Secure Connections, MITM, key size, method, time) and show weak pairings in the CLI and page (G9); disconnect an SC bond that reconnects without SC (G10, BLUFFS/BIAS).
+- Record per bond what the pairing achieved (Secure Connections, MITM, key size, method, time) and show weak pairings in the CLI and page (G9); disconnect an SC bond that reconnects without SC (G10, BLUFFS/BIAS).
+- Disconnect a Classic HID link whose encryption is switched off after it opened, and forward no reports from it meanwhile (G22).
 - Per-address backoff after failed authentication (G12); per-device report rate limit (G14).
 - BTstack and cyw43 versions in GET_INFO (G17); factory reset behind presence (G18); passive scanning outside pairing (G20); CI check that unused BTstack parts aren't linked (G21).
 - Also (from the M10 session, not security): show a Magic Mouse's multitouch state in `bridgectl devices` and the page (once it failed to scroll after a bridge restart, unlogged; docs/hw-tests/M10.md).
-- Deferred options (decided 2026-11-05): strict security mode (G11), post-pairing quarantine with a confirmation code (G16), bond encryption at rest (SECURITY.md §12 Tier 1: accepted, not now).
+- Deferred options (decided 2026-11-05): strict security mode (G11), post-pairing quarantine with a confirmation code (G16), bond encryption at rest (SECURITY.md §12 Tier 1: accepted, not now); requesting MITM protection (G8, decided 2026-11-06: deferred, and questionable, since no device on hand can use it).
 
 ## 10. Embedded coding rules
 

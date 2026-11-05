@@ -34,6 +34,7 @@ in radio range or on the host can type on the host or read keystrokes;
 | G14 | 30 | No per-device rate limit | Cap forwarded reports per device (e.g. 1000/s), count the excess |
 | G15 | 15 | Passkeys are logged at INFO (also streamed); the PAIRING_PASSKEY event already carries them | Log that a passkey was shown, not the number |
 | G16 | 17 | No post-pairing quarantine / confirmation code | Decision (recommended by the guide; larger UX change) |
+| G22 | 18, 19 | Encryption switched off on a live Classic link isn't acted on. Channels need an encrypted link to open (Met 2), but BTstack only clears its "encrypted" flag when an Encryption Change event reports encryption off: the HID channels stay open and reports keep being forwarded unencrypted. Secure Simple Pairing links aren't allowed to turn encryption off, but a legacy-paired device or a misbehaving controller could. LE can't switch encryption off without disconnecting | Disconnect a Classic HID link whose encryption goes off, and drop its reports until then; log it. Check in core/ that a report is only accepted from a link known to be encrypted |
 
 ## P3 gaps
 
@@ -73,6 +74,11 @@ in radio range or on the host can type on the host or read keystrokes;
 - G7: legacy PIN only with a per-window opt-in, random 6-digit PIN, bond
   labelled weak.
 - G11 (strict mode) and G16 (quarantine): deferred.
+- G8 (request MITM, 2026-11-06): deferred, and questionable: none of the
+  devices on hand can do passkey entry, so it would change nothing for them
+  and risks pairing failures with devices that refuse MITM. Revisit with G9's
+  data on what devices actually achieve.
+- G22 (2026-11-06): added from the review of the audit; scheduled for M11.
 - Scheduled: P1 gaps plus G13 and G15 in M10; the other P2 and P3 items in
   M11 (SPEC §9).
 
