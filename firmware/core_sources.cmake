@@ -1,6 +1,7 @@
 # core/ sources: portable C, built into the firmware and the host tests.
 set(BRIDGE_CORE_DIR ${CMAKE_CURRENT_LIST_DIR}/src/core)
 set(BRIDGE_CORE_SOURCES
+    ${BRIDGE_CORE_DIR}/apple_fn.c
     ${BRIDGE_CORE_DIR}/bonds.c
     ${BRIDGE_CORE_DIR}/bt_adv.c
     ${BRIDGE_CORE_DIR}/bt_conn.c
@@ -8,6 +9,9 @@ set(BRIDGE_CORE_SOURCES
     ${BRIDGE_CORE_DIR}/cmd.c
     ${BRIDGE_CORE_DIR}/devices.c
     ${BRIDGE_CORE_DIR}/frame_queue.c
+    ${BRIDGE_CORE_DIR}/hid_desc.c
+    ${BRIDGE_CORE_DIR}/hid_dev.c
+    ${BRIDGE_CORE_DIR}/hid_input.c
     ${BRIDGE_CORE_DIR}/hub.c
     ${BRIDGE_CORE_DIR}/inject.c
     ${BRIDGE_CORE_DIR}/kb_merge.c

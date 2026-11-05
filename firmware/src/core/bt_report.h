@@ -23,7 +23,9 @@ typedef struct {
 // reports (e.g. ID 0x0B). Once that is known for a connection (`expect_id`),
 // only ID 1 is a keyboard report; anything else is rejected, since an 8-byte
 // [id][...] would otherwise read as a modifier byte. Before it's known, a
-// 10-byte packet starting with ID 1 is accepted and flagged (had_report_id).
+// packet longer than a boot report and starting with ID 1 is taken as ID-1
+// framing (trailing bytes ignored, e.g. Apple's Fn byte) and flagged
+// (had_report_id).
 //
 // Shorter packets are rejected: a boot mouse report ([buttons][x][y]) would
 // otherwise read as modifiers plus a key. Bytes past the report are ignored.

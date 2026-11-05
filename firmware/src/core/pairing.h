@@ -66,6 +66,9 @@ void pairing_init(pairing_t *p, const pairing_io_t *io);
 
 // Major class 0x05 (Peripheral): keyboards, mice, combos.
 bool bt_cod_is_hid(uint32_t cod);
+// A Peripheral whose minor class says pointing device only (a mouse): its
+// reports must never go through the boot keyboard heuristics.
+bool bt_cod_is_pointer_only(uint32_t cod);
 
 proto_st_t pairing_scan_start(pairing_t *p, uint8_t duration_s, uint32_t now_ms);
 proto_st_t pairing_scan_stop(pairing_t *p);

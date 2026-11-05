@@ -93,12 +93,33 @@ static bool nkro_unrepresentable(const uint8_t *keys, size_t n) {
     return false;
 }
 
+static void apply_keyboard(hub_t *h, device_t *d, uint8_t mods, const uint8_t *keys, size_t n,
+                           uint32_t now_ms) {
+    if (!hub_boot_route(h) && nkro_unrepresentable(keys, n)) h->counters.reports_dropped++;
+    if (device_keyboard(d, mods, keys, n, h->usb.suspended)) maybe_wakeup(h, now_ms);
+}
+
+static void apply_consumer(hub_t *h, device_t *d, uint16_t usage, uint32_t now_ms) {
+    if (device_consumer(&h->devices, d, usage, h->usb.suspended)) maybe_wakeup(h, now_ms);
+}
+
+// Mice don't wake the host. While suspended, motion is discarded and only
+// button releases are taken, so nothing clicks on resume.
+static void apply_mouse(hub_t *h, device_t *d, uint8_t buttons, int16_t dx, int16_t dy,
+                        int8_t wheel, int8_t pan) {
+    if (h->usb.suspended || !h->usb.mounted) {
+        d->mouse_buttons &= buttons;
+    } else {
+        d->mouse_buttons = buttons;
+        router_add_motion(&h->router, dx, dy, wheel, pan);
+    }
+}
+
 bool hub_keyboard(hub_t *h, uint8_t id, uint8_t mods, const uint8_t *keys, size_t n,
                   uint32_t now_ms) {
     device_t *d = accept(h, id);
     if (d == NULL) return false;
-    if (!hub_boot_route(h) && nkro_unrepresentable(keys, n)) h->counters.reports_dropped++;
-    if (device_keyboard(d, mods, keys, n, h->usb.suspended)) maybe_wakeup(h, now_ms);
+    apply_keyboard(h, d, mods, keys, n, now_ms);
     remerge(h);
     return true;
 }
@@ -106,22 +127,27 @@ bool hub_keyboard(hub_t *h, uint8_t id, uint8_t mods, const uint8_t *keys, size_
 bool hub_consumer(hub_t *h, uint8_t id, uint16_t usage, uint32_t now_ms) {
     device_t *d = accept(h, id);
     if (d == NULL) return false;
-    if (device_consumer(&h->devices, d, usage, h->usb.suspended)) maybe_wakeup(h, now_ms);
+    apply_consumer(h, d, usage, now_ms);
     remerge(h);
     return true;
 }
 
-// Mice don't wake the host. While suspended, motion is discarded and only
-// button releases are taken, so nothing clicks on resume.
 bool hub_mouse(hub_t *h, uint8_t id, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel,
                int8_t pan) {
     device_t *d = accept(h, id);
     if (d == NULL) return false;
-    if (h->usb.suspended || !h->usb.mounted) {
-        d->mouse_buttons &= buttons;
-    } else {
-        d->mouse_buttons = buttons;
-        router_add_motion(&h->router, dx, dy, wheel, pan);
+    apply_mouse(h, d, buttons, dx, dy, wheel, pan);
+    remerge(h);
+    return true;
+}
+
+bool hub_input(hub_t *h, uint8_t id, const hub_input_t *in, uint32_t now_ms) {
+    device_t *d = accept(h, id);
+    if (d == NULL) return false;
+    if (in->parts & HUB_IN_KEYBOARD) apply_keyboard(h, d, in->mods, in->keys, in->n_keys, now_ms);
+    if (in->parts & HUB_IN_CONSUMER) apply_consumer(h, d, in->consumer, now_ms);
+    if (in->parts & HUB_IN_MOUSE) {
+        apply_mouse(h, d, in->buttons, in->dx, in->dy, in->wheel, in->pan);
     }
     remerge(h);
     return true;

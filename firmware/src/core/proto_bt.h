@@ -1,4 +1,4 @@
-// Payloads of the Bluetooth commands and events (protocol v4, PROTOCOL.md).
+// Payloads of the Bluetooth commands and events (PROTOCOL.md).
 // Addresses are 6 bytes, most significant first (as displayed).
 #ifndef CORE_PROTO_BT_H
 #define CORE_PROTO_BT_H
@@ -25,9 +25,12 @@ size_t proto_pin_encode(const uint8_t addr[6], const char *pin, uint8_t *out);
 size_t proto_device_state_encode(const uint8_t addr[6], uint8_t state, uint8_t status,
                                  uint8_t slot, uint8_t *out);
 
+// LIST_DEVICES flags
 #define PROTO_DEVICE_CONNECTED 0x01u
+#define PROTO_DEVICE_REPORT_PROTOCOL 0x02u // input parsed with the device's descriptor (M6)
+#define PROTO_DEVICE_CAPS_SHIFT 2u         // bits 2..6: HID_CAP_* of that descriptor
 // LIST_DEVICES response: [total][index][addr][atype][class u24][flags][slot][name...]
-size_t proto_device_entry_encode(uint8_t total, uint8_t index, const bond_t *b,
-                                 bool connected, uint8_t slot, uint8_t *out);
+size_t proto_device_entry_encode(uint8_t total, uint8_t index, const bond_t *b, uint8_t flags,
+                                 uint8_t slot, uint8_t *out);
 
 #endif

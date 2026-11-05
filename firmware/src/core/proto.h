@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PROTO_VERSION 5u
+#define PROTO_VERSION 6u
 #define PROTO_FRAME_SIZE 64u
 #define PROTO_HEADER_SIZE 5u
 #define PROTO_PAYLOAD_MAX (PROTO_FRAME_SIZE - PROTO_HEADER_SIZE)

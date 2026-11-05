@@ -75,6 +75,23 @@ bool hub_consumer(hub_t *h, uint8_t id, uint16_t usage, uint32_t now_ms);
 bool hub_mouse(hub_t *h, uint8_t id, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel,
                int8_t pan);
 
+// One device report carrying any of keyboard, consumer and mouse state
+// (report protocol, M6). Counted as one report in.
+#define HUB_IN_KEYBOARD 0x01u
+#define HUB_IN_CONSUMER 0x02u
+#define HUB_IN_MOUSE 0x04u
+typedef struct {
+    uint8_t parts; // HUB_IN_*: what to apply; the rest stays as it was
+    uint8_t mods;
+    const uint8_t *keys;
+    size_t n_keys;
+    uint16_t consumer;
+    uint8_t buttons;
+    int16_t dx, dy;
+    int8_t wheel, pan;
+} hub_input_t;
+bool hub_input(hub_t *h, uint8_t id, const hub_input_t *in, uint32_t now_ms);
+
 // Host side.
 void hub_usb_mount(hub_t *h);
 void hub_usb_unmount(hub_t *h);

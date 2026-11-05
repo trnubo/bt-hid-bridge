@@ -9,8 +9,9 @@ bool bt_boot_kbd_parse(const uint8_t *pkt, size_t len, bool expect_id, bt_boot_k
     if (len < 1u || pkt[0] != BT_HIDP_DATA_INPUT) return false;
     const uint8_t *r = pkt + 1;
     size_t n = len - 1u;
-    bool has_id = expect_id ? (n > BOOT_REPORT_SIZE && r[0] == STRAY_REPORT_ID)
-                            : (n == BOOT_REPORT_SIZE + 1u && r[0] == STRAY_REPORT_ID);
+    // A boot report is exactly 8 bytes, so anything longer starting with 1 is
+    // ID-1 framing, trailing bytes or not (Magic Keyboard: 11 bytes).
+    bool has_id = n > BOOT_REPORT_SIZE && r[0] == STRAY_REPORT_ID;
     if (expect_id && !has_id) return false;
     if (has_id) {
         r++;

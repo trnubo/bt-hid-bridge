@@ -1,7 +1,10 @@
 # Config protocol
 
-Version **5**.
+Version **6**.
 
+Changes from 5: settings 7 `report_protocol` and 8 `apple_fn_mode`; device
+entry flags gained bit 1 (report protocol) and bits 2..6 (what the device's
+descriptor provides).
 Changes from 4: setting 6 `classic_reconnect`; Stats gained `busy_pct` at
 offset 17 (slot count moves to 18, slots start at 19).
 Changes from 3: an address type byte in SCAN_RESULT (after the address) and
@@ -141,8 +144,18 @@ Reset reasons: 0 unknown, 1 power-on, 2 brown-out, 3 run-pin, 4 debugger,
 ### Device entry (LIST_DEVICES)
 
 `[total][index][addr 6][atype][class u24][flags][slot, 0xFF = none][name...]`;
-class: Classic class of device, or BLE GAP appearance (0 = unknown); flags
-bit 0 = connected. Name up to 24 bytes.
+class: Classic class of device, or BLE GAP appearance (0 = unknown). Name up
+to 24 bytes. Flags:
+
+| Bit | Meaning |
+| --- | --- |
+| 0 | connected |
+| 1 | report protocol: input is parsed with the device's report descriptor (M6); 0 = boot protocol (or not connected) |
+| 2 | keyboard keys (with bit 1) |
+| 3 | consumer (media) keys |
+| 4 | mouse (buttons, X/Y) |
+| 5 | Apple Fn key (F-row translated, setting 8) |
+| 6 | keyboard LEDs (output report) |
 
 ### Stats (GET_STATS)
 
@@ -173,6 +186,8 @@ GET_SETTINGS returns every setting in id order.
 | 4 | log_level | 1 | 0..4 | 1 | 0 debug, 1 info, 2 warn, 3 error, 4 none. Release builds compile debug out |
 | 5 | classic_led_mode | 1 | 0..4 | 0 | Classic LED output framing: 0 auto (match the keyboard's input reports), 1 interrupt no ID, 2 interrupt ID 1, 3 SET_REPORT no ID, 4 SET_REPORT ID 1. Diagnostics |
 | 6 | classic_reconnect | 1 | 0..1 | 1 | page bonded Classic devices that don't reconnect by themselves: after boot or a link loss, 3 s grace, then backoff 1 s doubling to 60 s, for 5 minutes (M5) |
+| 7 | report_protocol | 1 | 0..1 | 1 | 1: use each device's report descriptor (media keys, mice, NKRO), boot protocol only when the descriptor has nothing usable. 0: boot protocol for every device (M5 behaviour, diagnostics). Applies to new connections |
+| 8 | apple_fn_mode | 1 | 0..2 | 1 | Apple keyboards' F-row: 0 F-keys as sent, 1 media keys (Fn+F-key gives the F-key, as on a Mac), 2 F-keys (Fn+F-key gives media). In 1 and 2, Fn+Backspace/Enter/arrows give Delete/Insert/Home/End/Page Up/Page Down |
 
 Settings are saved to flash (BTstack's TLV store, tag `BRST`) on every
 change and loaded at boot; firmware updates keep them. SET_SETTING errors: UNSUPPORTED for an unknown id, BAD_LENGTH if

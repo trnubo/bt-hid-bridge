@@ -166,7 +166,7 @@ A key held when a device drops must be released on the host, or it auto-repeats 
 
 - Accept LED output reports from interface 0 and interface 1 (OSes may send to either or both).
 - Store the latest LED state.
-- Fan it out to every connected keyboard: Classic via an output report on the HID interrupt channel (`DATA|Output`, as Linux and Windows send LEDs; some keyboards ignore `SET_REPORT` on the control channel), framed like the keyboard's own input reports (with report ID 1 if it sends them, see §6.3); BLE via a write to the output report characteristic. Setting `classic_led_mode` can force another framing for diagnosis.
+- Fan it out to every connected keyboard: Classic via an output report on the HID interrupt channel (`DATA|Output`, as Linux and Windows send LEDs; some keyboards ignore `SET_REPORT` on the control channel), framed as its report descriptor's LED output report in report protocol, else like the keyboard's own input reports (with report ID 1 if it sends them, see §6.3); BLE via a write to the output report characteristic (the descriptor's LED report, or the boot keyboard output report). Devices without an LED output report (mice) get nothing. Setting `classic_led_mode` can force another framing for diagnosis.
 - Push the stored state to each keyboard when it **connects or reconnects**.
 
 ### 5.6 Remote wakeup
@@ -213,10 +213,13 @@ picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
 - Only HID devices are accepted. Reject other connection attempts.
 
 ### 6.3 HID data
-- Classic: BTstack HID host (see `hid_host_demo.c`). M3 uses boot protocol; M6 adds report protocol with report-descriptor parsing for media keys and devices that refuse boot protocol. Outgoing connections use BTstack's report mode (SDP, control and interrupt channels) and then send SET_PROTOCOL(boot): BTstack's boot mode sends SET_PROTOCOL before opening the interrupt channel, and the Apple Magic Keyboard doesn't answer until both channels exist.
-- Some keyboards accept `SET_PROTOCOL(boot)` but keep sending report-protocol framing (Keychron K10 Pro: keyboard reports as ID 1 with the boot layout, plus other report IDs). Once a connection shows ID-1 framing, only ID 1 is parsed as a keyboard report; other IDs are dropped (counted) until M6, never read as boot reports.
-- BLE: BTstack HIDS client (HID over GATT). M4 uses boot protocol (boot keyboard reports, LEDs via the boot keyboard output report); M6 adds report mode with the device's report map, for media keys, mice and devices without working boot reports. Vendors rarely test BLE boot mode (desktop OSes use report mode): the Dell Mouse accepts boot protocol but sends a fixed, meaningless boot mouse report, so BLE boot mouse reports are ignored (counted) and report mode should be preferred in M6, with boot as the fallback.
-- All report parsing lives in core/ (pure functions over byte buffers) and is fuzzed.
+- Report protocol is preferred on both transports (M6, setting `report_protocol`, default on): the device's report descriptor (Classic: SDP; BLE: report map) is parsed in core/ (`hid_desc.c`) into the fields the bridge translates: keyboard modifiers, key arrays and NKRO bitmaps, consumer arrays and bits, mouse buttons, relative X/Y/wheel/AC Pan (only inside a Mouse or Pointer application collection), Apple's Fn bit, and the keyboard LED output report. Joysticks, absolute pointers, vendor pages and features only advance offsets. A descriptor with no keys, consumer keys or mouse falls back to boot protocol. Each device's keyboard is the OR of its keyboard reports (a 6KRO and an NKRO report, say), so a report for one ID never releases keys held in another.
+- Classic: BTstack HID host (see `hid_host_demo.c`). Outgoing connections use BTstack's report mode (SDP, then control and interrupt channels); boot protocol, when needed, is requested afterwards: BTstack's boot mode sends SET_PROTOCOL before opening the interrupt channel, and the Apple Magic Keyboard doesn't answer until both channels exist. Incoming connections are accepted in report mode and BTstack queries SDP once both channels are up; reports that arrive before the descriptor go through the boot keyboard heuristics below (not for devices whose class of device says mouse).
+- Boot heuristics (boot protocol and the pre-descriptor window): some keyboards accept `SET_PROTOCOL(boot)` but keep sending report-protocol framing (Keychron K10 Pro: keyboard reports as ID 1 with the boot layout, plus other report IDs). Once a connection shows ID-1 framing, only ID 1 is parsed as a keyboard report; other IDs are dropped (counted), never read as boot reports.
+- LED output reports use the descriptor's LED report (ID, bit position, length) in report protocol; the boot framings of §5.5 otherwise.
+- BLE: BTstack HIDS client (HID over GATT), report mode with the report map; if the map is unusable the client is restarted in boot mode. Vendors rarely test BLE boot mode (desktop OSes use report mode): the Dell Mouse accepts boot protocol but sends a fixed, meaningless boot mouse report, so boot mouse reports are only used in that fallback, never with `report_protocol` 0.
+- Apple keyboards (a descriptor with Apple's Fn bit, vendor page 0xFF usage 0x03) send plain F1..F12; the bridge translates the F-row to consumer usages as macOS does (brightness, Mission Control, Launchpad, media, volume), Fn+F-key giving the F-key, and Fn+Backspace/Enter/arrows to Delete/Insert/Home/End/Page Up/Page Down. Setting `apple_fn_mode` picks media first (default), F-keys first, or off. The choice is made when a key goes down and kept until it's released, so changing Fn mid-press can't leave a key stuck.
+- All report parsing lives in core/ (pure functions over byte buffers) and is fuzzed (`fuzz/fuzz_hid.c` for descriptors and report-protocol input).
 
 ### 6.4 Connection management
 - Page scan always on (bridge connectable) so bonded Classic keyboards can reconnect by paging it. Not discoverable except while pairing.
@@ -354,6 +357,7 @@ Each milestone ends with: CI green, `docs/hw-tests/Mx.md` written, human hardwar
 ### M6: Report protocol, media keys, mice
 - Report-descriptor parser (core/, fuzzed) for Classic devices in report mode and BLE report maps.
 - Consumer keys and mice merged into interface 1.
+- Apple Fn translation (the Magic Keyboard's media keys are its F-row).
 - **Acceptance:** media keys work from Classic and BLE keyboards; a Classic and a BLE mouse move the cursor and click.
 
 ### M7: WebHID page and offline controls

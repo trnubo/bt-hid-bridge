@@ -26,6 +26,18 @@ static void test_stray_report_id(void) {
     TEST_ASSERT_TRUE(kb.had_report_id);
 }
 
+// Magic Keyboard in report mode, before its descriptor is known: ID 1 plus
+// a trailing Fn/Eject byte (11 bytes). The ID must not be read as Left Ctrl
+// (seen in M6: Ctrl+V after a reconnect).
+static void test_report_id_with_trailing_bytes(void) {
+    const uint8_t pkt[] = {0xA1, 0x01, 0x00, 0x00, 0x19, 0, 0, 0, 0, 0, 0x00};
+    bt_boot_kbd_t kb;
+    TEST_ASSERT_TRUE(bt_boot_kbd_parse(pkt, sizeof pkt, false, &kb));
+    TEST_ASSERT_EQUAL_HEX8(0x00, kb.mods);
+    TEST_ASSERT_EQUAL_HEX8(0x19, kb.keys[0]);
+    TEST_ASSERT_TRUE(kb.had_report_id);
+}
+
 static void test_longer_report_truncated(void) {
     const uint8_t pkt[] = {0xA1, 0x00, 0x00, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
     bt_boot_kbd_t kb;
@@ -112,6 +124,7 @@ int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_boot_report);
     RUN_TEST(test_stray_report_id);
+    RUN_TEST(test_report_id_with_trailing_bytes);
     RUN_TEST(test_longer_report_truncated);
     RUN_TEST(test_rejects);
     RUN_TEST(test_report_id_framing_k10_pro);

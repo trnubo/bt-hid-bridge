@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 
-PROTOCOL_VERSION = 5
+PROTOCOL_VERSION = 6
 FRAME_SIZE = 64
 HEADER_SIZE = 5
 PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE
@@ -88,6 +88,8 @@ SETTINGS = [
     SettingDef(4, "log_level", 1),
     SettingDef(5, "classic_led_mode", 1),  # 0 auto; 1..4 forced LED framing (diagnostics)
     SettingDef(6, "classic_reconnect", 1),  # page bonded Classic devices after boot/link loss
+    SettingDef(7, "report_protocol", 1),  # 1 use device descriptors (M6); 0 boot protocol only
+    SettingDef(8, "apple_fn_mode", 1),  # Apple F-row: 0 F-keys, 1 media first, 2 F-keys first
 ]
 SETTINGS_BY_NAME = {s.name: s for s in SETTINGS}
 SETTINGS_BY_ID = {s.id: s for s in SETTINGS}
@@ -318,13 +320,40 @@ class DeviceEntry:
     addr: bytes | None = None
     atype: int = ATYPE_CLASSIC
     cod: int = 0
-    connected: bool = False
+    flags: int = 0
     slot: int | None = None
     name: str = ""
 
     @property
     def kind(self) -> str:
         return device_kind(self.atype, self.cod)
+
+    @property
+    def connected(self) -> bool:
+        return bool(self.flags & DEVICE_CONNECTED)
+
+    @property
+    def report_protocol(self) -> bool:
+        return bool(self.flags & DEVICE_REPORT_PROTOCOL)
+
+    @property
+    def caps(self) -> list[str]:
+        """What the device's report descriptor provides (report protocol only)."""
+        if not self.report_protocol:
+            return []
+        return [n for bit, n in DEVICE_CAPS.items() if self.flags & bit]
+
+    @property
+    def protocol(self) -> str:
+        if not self.connected:
+            return ""
+        return "report" if self.report_protocol else "boot"
+
+
+# LIST_DEVICES flags
+DEVICE_CONNECTED = 0x01
+DEVICE_REPORT_PROTOCOL = 0x02
+DEVICE_CAPS = {0x04: "keyboard", 0x08: "media", 0x10: "mouse", 0x20: "apple-fn", 0x40: "leds"}
 
 
 def decode_device_entry(p: bytes) -> DeviceEntry:
@@ -334,7 +363,7 @@ def decode_device_entry(p: bytes) -> DeviceEntry:
         return DeviceEntry(p[0], p[1])
     if len(p) < 14:
         raise DecodeError("len", "LIST_DEVICES entry too short")
-    return DeviceEntry(p[0], p[1], bytes(p[2:8]), p[8], _u24(p, 9), bool(p[12] & 1),
+    return DeviceEntry(p[0], p[1], bytes(p[2:8]), p[8], _u24(p, 9), p[12],
                        None if p[13] == 0xFF else p[13], p[14:].decode("utf-8", "replace"))
 
 

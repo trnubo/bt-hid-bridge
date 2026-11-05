@@ -22,3 +22,4 @@ endfunction()
 
 bridge_fuzzer(fuzz_config)
 bridge_fuzzer(fuzz_bt)
+bridge_fuzzer(fuzz_hid)

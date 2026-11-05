@@ -1,5 +1,7 @@
-// Classic HID host (boot protocol, M3): connections in, keyboard reports to
-// the hub, LED output reports out. Translation only; policy in core/.
+// Classic HID host: connections in, reports to the hub, LED output reports
+// out. Report protocol with the SDP report descriptor (M6), boot protocol
+// when the descriptor has nothing usable (or setting report_protocol is 0).
+// Translation only; parsing and policy live in core/.
 #include <stdio.h>
 #include <string.h>
 
@@ -8,20 +10,21 @@
 #include "core/bt_report.h"
 #include "core/log.h"
 
-// Report descriptors (from SDP on outgoing connects; parsed from M6).
+// Report descriptors from SDP, shared by all connections.
 static uint8_t s_descriptor_storage[1024];
 
-// Outgoing connects (pairing, reconnect pages) use BTstack's report mode:
-// SDP, then control *and* interrupt channel, then we ask for boot protocol
-// ourselves. BTstack's boot mode sends SET_PROTOCOL as soon as the control
-// channel is up and only opens the interrupt channel after the reply; the
-// Apple Magic Keyboard never replies before both channels exist, so that
-// stalled until the keyboard gave up (docs/hw-tests/M5.md). Keyboards that
-// ignore SET_PROTOCOL still work: report-ID framing is detected (§6.3).
+// Outgoing connects (pairing, reconnect pages) always use BTstack's report
+// mode: SDP, then control *and* interrupt channel; boot protocol, when
+// wanted, is requested afterwards. BTstack's boot mode sends SET_PROTOCOL as
+// soon as the control channel is up and only opens the interrupt channel
+// after the reply; the Apple Magic Keyboard never replies before both
+// channels exist, so that stalled until the keyboard gave up
+// (docs/hw-tests/M5.md).
 #define OUTGOING_MODE HID_PROTOCOL_MODE_REPORT
 // BTstack keeps a pointer to an outgoing report until the channel can send,
-// so each connection's LED byte needs storage that outlives the call.
-static uint8_t s_led_tx[BRIDGE_MAX_DEVICES];
+// so each connection's LED byte needs storage that outlives the call
+// (boot framing; report protocol: bt_classic_report.c).
+static uint8_t s_led_tx[BRIDGE_MAX_DEVICES][1];
 
 #define RAW_REPORTS_LOGGED 3u // per connection, for diagnosing report framing
 
@@ -122,7 +125,11 @@ static void on_incoming(const uint8_t *packet) {
     uint16_t cid = hid_subevent_incoming_connection_get_hid_cid(packet);
     if (pairing_accept_incoming(&bt_ctx.pairing, addr, is_bonded(addr))) {
         LOG_INFO("hid: accepting %s", bd_addr_to_str(addr));
-        hid_host_accept_connection(cid, HID_PROTOCOL_MODE_BOOT);
+        // Report mode: BTstack fetches the descriptor (SDP) once both
+        // channels are up; reports arriving meanwhile use the boot heuristics.
+        hid_host_accept_connection(cid, bt_ctx.settings->report_protocol
+                                            ? HID_PROTOCOL_MODE_REPORT
+                                            : HID_PROTOCOL_MODE_BOOT);
     } else {
         LOG_WARN("hid: declining unbonded %s", bd_addr_to_str(addr));
         hid_host_decline_connection(cid);
@@ -164,12 +171,11 @@ static void on_opened(const uint8_t *packet) {
     // Push the host's lock-key state on (re)connect (SPEC §5.5).
     bt_conn_led_request(c, bt_ctx.hub->usb.leds);
     c->con_handle = hid_subevent_connection_opened_get_con_handle(packet);
-    // Boot protocol (M3..M5 parse boot reports). Already requested on
-    // incoming connections (DISALLOWED then, harmless).
-    {
-        uint8_t ps = hid_host_send_set_protocol_mode(cid, HID_PROTOCOL_MODE_BOOT);
-        LOG_DEBUG("hid: slot %u SET_PROTOCOL(boot) -> 0x%02x", c->slot, ps);
-    }
+    hid_dev_init(&c->hid);
+    // Report protocol waits for the descriptor (HID_SUBEVENT_DESCRIPTOR_
+    // AVAILABLE). Boot only: ask for it now; incoming connections accepted
+    // in boot mode already have (DISALLOWED then, harmless).
+    if (!bt_ctx.settings->report_protocol) classic_request_boot(c);
     c->link_ms = link_ms;
     c->open_ms = now;
     // Only the central sets the supervision timeout. Keyboards that page us
@@ -218,8 +224,17 @@ static void on_report(const uint8_t *packet) {
         }
         LOG_INFO("hid: slot %u report (%u): %s", c->slot, len, hex);
     }
+    if (c->report_mode) {
+        classic_layout_report(c, r, len);
+        return;
+    }
+    // Report protocol on, descriptor not here yet (incoming connection, SDP
+    // running): keyboards' reports are read with the boot heuristics, but a
+    // mouse's would read as keys.
+    const bond_t *b = bonds_find(&bt_ctx.bonds, c->addr);
+    bool pointer = b != NULL && bt_cod_is_pointer_only(b->cod);
     bt_boot_kbd_t kb;
-    if (!bt_boot_kbd_parse(r, len, c->reports_have_id, &kb)) {
+    if (pointer || !bt_boot_kbd_parse(r, len, c->reports_have_id, &kb)) {
         // Not a keyboard report we understand (e.g. another report ID).
         hub_report_ignored(bt_ctx.hub);
         return;
@@ -288,11 +303,8 @@ static void hid_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
     case HID_SUBEVENT_CONNECTION_CLOSED: on_closed(packet); break;
     case HID_SUBEVENT_REPORT: on_report(packet); break;
     case HID_SUBEVENT_SET_REPORT_RESPONSE: on_set_report_response(packet); break;
-    case HID_SUBEVENT_SET_PROTOCOL_RESPONSE:
-        LOG_INFO("hid: SET_PROTOCOL handshake 0x%02x, protocol %u",
-                 hid_subevent_set_protocol_response_get_handshake_status(packet),
-                 hid_subevent_set_protocol_response_get_protocol_mode(packet));
-        break;
+    case HID_SUBEVENT_DESCRIPTOR_AVAILABLE: classic_on_descriptor(packet); break;
+    case HID_SUBEVENT_SET_PROTOCOL_RESPONSE: classic_on_set_protocol_response(packet); break;
     default: break;
     }
 }
@@ -337,7 +349,13 @@ void bt_classic_hid_task(uint32_t now_ms) {
         bt_conn_t *c = &bt_ctx.conns.conn[i];
         if (!c->used || c->le) continue;
         write_lsto(c);
-        if (!bt_conn_led_due(c, now_ms, &s_led_tx[i])) continue;
+        uint8_t leds;
+        if (!bt_conn_led_due(c, now_ms, &leds)) continue;
+        if (c->report_mode && bt_ctx.settings->classic_led_mode == 0u) {
+            classic_send_layout_leds(c, leds, now_ms);
+            continue;
+        }
+        s_led_tx[i][0] = leds;
         bt_led_format_t fmt = bt_conn_led_format(c, bt_ctx.settings->classic_led_mode);
         // BTstack's "undefined" ID means none; 0 would be sent as an ID byte.
         uint16_t id = (fmt == BT_LED_INTR_ID1 || fmt == BT_LED_CTRL_ID1) ? 1u
@@ -346,14 +364,14 @@ void bt_classic_hid_task(uint32_t now_ms) {
         if (fmt == BT_LED_INTR_NO_ID || fmt == BT_LED_INTR_ID1) {
             // Interrupt channel (as Linux and Windows send LEDs); no handshake,
             // so it's delivered once accepted.
-            st = hid_host_send_report(c->cid, id, &s_led_tx[i], 1);
+            st = hid_host_send_report(c->cid, id, s_led_tx[i], 1);
             bt_conn_led_sent(c, st == ERROR_CODE_SUCCESS, now_ms);
             if (st == ERROR_CODE_SUCCESS) bt_conn_led_done(c);
         } else {
-            st = hid_host_send_set_report(c->cid, HID_REPORT_TYPE_OUTPUT, id, &s_led_tx[i], 1);
+            st = hid_host_send_set_report(c->cid, HID_REPORT_TYPE_OUTPUT, id, s_led_tx[i], 1);
             bt_conn_led_sent(c, st == ERROR_CODE_SUCCESS, now_ms);
         }
-        LOG_DEBUG("hid: slot %u leds 0x%02x fmt %u -> %s", c->slot, s_led_tx[i], fmt,
+        LOG_DEBUG("hid: slot %u leds 0x%02x fmt %u -> %s", c->slot, leds, fmt,
                   st == ERROR_CODE_SUCCESS ? "sent" : "busy, retry");
     }
 }

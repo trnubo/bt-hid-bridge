@@ -106,8 +106,9 @@ static void test_status(void) {
 static void test_settings_encode(void) {
     for (size_t i = 0; i < TV_SETTINGS_COUNT; i++) {
         const tv_settings_t *v = &tv_settings[i];
-        settings_t s = {v->force_6kro, v->classic_supervision_ms, v->ble_supervision_ms,
-                        v->log_level, v->classic_led_mode, v->classic_reconnect};
+        settings_t s = {v->force_6kro,       v->classic_supervision_ms, v->ble_supervision_ms,
+                        v->log_level,        v->classic_led_mode,       v->classic_reconnect,
+                        v->report_protocol,  v->apple_fn_mode};
         uint8_t out[PROTO_PAYLOAD_MAX];
         TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, settings_encode_all(&s, out, sizeof out),
                                          v->name);
@@ -187,7 +188,7 @@ static void test_bt_events(void) {
         memcpy(b.addr, v->addr, 6);
         strncpy(b.name, v->text, BOND_NAME_MAX);
         TEST_ASSERT_EQUAL_size_t_MESSAGE(
-            v->len, proto_device_entry_encode(v->total, v->index, &b, v->connected, v->slot, out),
+            v->len, proto_device_entry_encode(v->total, v->index, &b, v->flags, v->slot, out),
             v->name);
         TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
     }

@@ -16,6 +16,10 @@ bool bt_cod_is_hid(uint32_t cod) {
     return ((cod >> 8) & 0x1Fu) == COD_MAJOR_PERIPHERAL;
 }
 
+bool bt_cod_is_pointer_only(uint32_t cod) {
+    return bt_cod_is_hid(cod) && ((cod >> 6) & 0x3u) == 0x2u; // minor bits 7..6: 10
+}
+
 static void go_idle(pairing_t *p) {
     p->state = PAIRING_IDLE;
     if (p->io.set_discoverable != NULL) p->io.set_discoverable(false);

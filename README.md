@@ -99,7 +99,7 @@ tests/desc/check_descriptors.sh tests/build/dump_report_desc .venv/bin/hid-decod
 .venv/bin/bridgectl settings        # list; change with: bridgectl set NAME VALUE
 .venv/bin/bridgectl scan            # keyboards/mice in pairing mode
 .venv/bin/bridgectl pair AA:BB:CC:DD:EE:FF   # shows a passkey to type if needed
-.venv/bin/bridgectl devices         # paired devices; `forget ADDR` / `forget --all`
+.venv/bin/bridgectl devices         # paired devices, protocol and what they provide; `forget ADDR` / `forget --all`
 .venv/bin/bridgectl stats           # main-loop timing, reports per device (`--reset`)
 .venv/bin/bridgectl bench           # 30 s measurement while you type on every device
 .venv/bin/bridgectl reboot          # or: bridgectl bootsel
@@ -114,6 +114,12 @@ picotool load -u -v -x -f --vid 0 firmware/build-debug/bridge.uf2
 .venv/bin/bridgectl inject key 0 a --mods lshift   # hold Shift+A; `inject key 0` releases
 .venv/bin/bridgectl inject schedule 0 30 f13       # press later (wakeup / BIOS tests)
 ```
+
+Devices are read with their own report descriptor (keyboards, media keys,
+mice). Apple keyboards' F-row gives media keys, Fn+F-key the F-key, as on a
+Mac: `bridgectl set apple_fn_mode 2` swaps that (F-keys first, e.g. for BIOS
+setup keys), `0` turns the translation off. `bridgectl set report_protocol 0`
+falls back to boot protocol for every device (diagnostics).
 
 Add `--json` for machine-readable output, `--serial` to pick one of several
 bridges. Settings and bonds are kept in flash. On Linux bridgectl uses hidapi's

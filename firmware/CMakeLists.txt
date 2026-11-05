@@ -33,7 +33,7 @@ set(BRIDGE_USB_PID "0xFF01" CACHE STRING "USB PID (placeholder until allocated b
 # Concurrent devices (SPEC §6.1); sizes every per-device pool. 1..8.
 set(BRIDGE_MAX_DEVICES 4 CACHE STRING "Concurrent Bluetooth/virtual devices")
 set(BRIDGE_VERSION_MAJOR 0)
-set(BRIDGE_VERSION_MINOR 5)
+set(BRIDGE_VERSION_MINOR 6)
 set(BRIDGE_VERSION_PATCH 0)
 set(BRIDGE_VERSION "${BRIDGE_VERSION_MAJOR}.${BRIDGE_VERSION_MINOR}.${BRIDGE_VERSION_PATCH}")
 
@@ -57,7 +57,9 @@ set(BRIDGE_SOURCES
     src/app/app_config.c
     src/bt/bt_gap.c
     src/bt/bt_classic_hid.c
-    src/bt/bt_le_hid.c
+    src/bt/bt_classic_report.c
+    src/bt/bt_le_hids.c
+    src/bt/bt_le_link.c
     src/bt/bt_dump.c
     src/usb/hid_report_desc.c
     src/usb/usb_descriptors.c

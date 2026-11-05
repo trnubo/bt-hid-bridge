@@ -35,11 +35,12 @@ done
 step "fuzz (${fuzz_seconds}s per harness)"
 CC=clang cmake -S fuzz -B fuzz/build -G Ninja > /dev/null
 ninja -C fuzz/build > /dev/null
-mkdir -p fuzz/corpus/fuzz_config fuzz/corpus/fuzz_bt
+mkdir -p fuzz/corpus/fuzz_config fuzz/corpus/fuzz_bt fuzz/corpus/fuzz_hid
+"$venv/bin/python" -I fuzz/seed_hid.py fuzz/corpus/fuzz_hid
 "$venv/bin/python" -I fuzz/seed_corpus.py protocol/test_vectors.json fuzz/corpus/fuzz_config
-for h in fuzz_config fuzz_bt; do
+for h in fuzz_config fuzz_bt fuzz_hid; do
     printf '%-12s ' "$h"
-    fuzz/build/$h -max_total_time="$fuzz_seconds" -max_len=160 fuzz/corpus/$h 2>&1 | tail -1
+    fuzz/build/$h -max_total_time="$fuzz_seconds" -max_len=600 fuzz/corpus/$h 2>&1 | tail -1
 done
 
 step "bridgectl tests"

@@ -63,6 +63,9 @@ bridge_test(test_bt_conn)
 bridge_test(test_bt_adv)
 bridge_test(test_loop_stats)
 bridge_test(test_reconnect)
+bridge_test(test_hid_desc)
+bridge_test(test_apple_fn)
+bridge_test(test_hid_dev)
 
 
 # Descriptor check: dump report descriptors, decode with hid-decode, diff

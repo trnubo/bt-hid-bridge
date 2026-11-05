@@ -1,5 +1,5 @@
 {
- "protocol_version": 5,
+ "protocol_version": 6,
  "frames": [
   {
    "name": "get_info request",
@@ -94,7 +94,7 @@
    "build_flags": 4,
    "git": "6d8b6950ec86",
    "board": "pico2_w",
-   "payload": "05000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
+   "payload": "06000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
   },
   {
    "name": "debug dirty",
@@ -106,7 +106,7 @@
    "build_flags": 7,
    "git": "6d8b6950ec86-dirty",
    "board": "pico2_w",
-   "payload": "0501020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
+   "payload": "0601020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
   },
   {
    "name": "truncated strings",
@@ -118,7 +118,7 @@
    "build_flags": 0,
    "git": "0123456789abcdef0123456789",
    "board": "a-very-long-board-name",
-   "payload": "0500000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
+   "payload": "0600000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
   }
  ],
  "status": [
@@ -221,9 +221,11 @@
     "ble_supervision_ms": 2000,
     "log_level": 1,
     "classic_led_mode": 0,
-    "classic_reconnect": 1
+    "classic_reconnect": 1,
+    "report_protocol": 1,
+    "apple_fn_mode": 1
    },
-   "payload": "0101000202d0070302d007040101050100060101"
+   "payload": "0101000202d0070302d007040101050100060101070101080101"
   },
   {
    "name": "modified",
@@ -233,9 +235,11 @@
     "ble_supervision_ms": 32000,
     "log_level": 0,
     "classic_led_mode": 3,
-    "classic_reconnect": 1
+    "classic_reconnect": 1,
+    "report_protocol": 0,
+    "apple_fn_mode": 2
    },
-   "payload": "0101010202f4010302007d040100050103060101"
+   "payload": "0101010202f4010302007d040100050103060101070100080102"
   }
  ],
  "set_setting": [
@@ -316,6 +320,18 @@
    "request": "060100",
    "status": 0,
    "echo": "060100"
+  },
+  {
+   "name": "report_protocol off",
+   "request": "070100",
+   "status": 0,
+   "echo": "070100"
+  },
+  {
+   "name": "apple_fn_mode 3 out of range",
+   "request": "080103",
+   "status": 3,
+   "echo": ""
   },
   {
    "name": "classic_reconnect 2 out of range",
@@ -547,11 +563,11 @@
    "index": 0,
    "addr": "dc2c26a1b2c3",
    "cod": 9536,
-   "connected": true,
    "slot": 1,
    "text": "Keychron K2",
    "payload": "0200dc2c26a1b2c30040250001014b65796368726f6e204b32",
-   "atype": 0
+   "atype": 0,
+   "flags": 1
   },
   {
    "name": "offline no name",
@@ -559,11 +575,11 @@
    "index": 1,
    "addr": "001122334455",
    "cod": 0,
-   "connected": false,
    "slot": 255,
    "text": "",
    "payload": "02010011223344550000000000ff",
-   "atype": 0
+   "atype": 0,
+   "flags": 0
   },
   {
    "name": "LE keyboard connected",
@@ -572,10 +588,22 @@
    "addr": "f1e2d3c4b5a6",
    "atype": 2,
    "cod": 961,
-   "connected": true,
    "slot": 0,
    "text": "MX Keys",
-   "payload": "0302f1e2d3c4b5a602c1030001004d58204b657973"
+   "payload": "0302f1e2d3c4b5a602c1030001004d58204b657973",
+   "flags": 1
+  },
+  {
+   "name": "report protocol keyboard",
+   "total": 3,
+   "index": 1,
+   "addr": "70f0870326d0",
+   "atype": 0,
+   "cod": 9536,
+   "flags": 111,
+   "slot": 0,
+   "text": "Magic Keyboard",
+   "payload": "030170f0870326d0004025006f004d61676963204b6579626f617264"
   }
  ],
  "bt_requests": [

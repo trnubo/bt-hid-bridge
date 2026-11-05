@@ -95,7 +95,8 @@ def cmd_devices(c, args) -> int:
         import json
         print(json.dumps([{"address": proto.format_addr(e.addr), "type": proto.atype_name(e.atype),
                            "name": e.name, "kind": e.kind, "connected": e.connected,
-                           "slot": e.slot} for e in entries], indent=2))
+                           "slot": e.slot, "protocol": e.protocol or None,
+                           "provides": e.caps} for e in entries], indent=2))
         return 0
     if not entries:
         print("No paired devices. Use `bridgectl scan` then `bridgectl pair <address>`.")
@@ -104,6 +105,9 @@ def cmd_devices(c, args) -> int:
         bus = "BLE" if proto.is_le(e.atype) else "BR/EDR"
         print(f"{proto.format_addr(e.addr)}  {state:<21} {bus:<6} {e.kind:<14} "
               f"{e.name or '(no name)'}")
+        if e.connected:
+            what = f" ({', '.join(e.caps)})" if e.caps else ""
+            print(f"{'':19}{e.protocol} protocol{what}")
     return 0
 
 

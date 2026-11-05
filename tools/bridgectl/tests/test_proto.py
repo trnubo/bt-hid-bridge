@@ -124,8 +124,9 @@ def test_device_state(v):
 @pytest.mark.parametrize("v", VECTORS["device_entry"], ids=lambda v: v["name"])
 def test_device_entry(v):
     e = proto.decode_device_entry(bytes.fromhex(v["payload"]))
-    assert (e.total, e.index, e.addr.hex(), e.atype, e.cod, e.connected, e.name) == (
-        v["total"], v["index"], v["addr"], v["atype"], v["cod"], v["connected"], v["text"])
+    assert (e.total, e.index, e.addr.hex(), e.atype, e.cod, e.flags, e.name) == (
+        v["total"], v["index"], v["addr"], v["atype"], v["cod"], v["flags"], v["text"])
+    assert e.connected == bool(v["flags"] & 1)
     assert e.slot == (None if v["slot"] == 255 else v["slot"])
 
 

@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "core/devices.h"
+#include "core/hid_dev.h"
 
 #define BT_LED_RETRY_MS 50u
 // A keyboard that never answers SET_REPORT mustn't block later LED updates.
@@ -22,7 +23,14 @@ typedef struct {
     uint8_t slot;          // hub device slot
     uint16_t con_handle;   // ACL / LE link
     bool lsto_pending;     // supervision timeout still to be written
-    bool reports_have_id;  // input reports carry report ID 1 (report protocol)
+    bool reports_have_id;  // input reports carry report ID 1 (boot heuristics)
+    // Report protocol (M6): input decoded with the device's descriptor.
+    // Until then (e.g. during the SDP query of an incoming connection),
+    // keyboard reports go through the boot heuristics.
+    bool report_mode;
+    bool want_boot;        // SET_PROTOCOL(boot) still to send (channel was busy)
+    bool boot_fallback;    // BLE: report mode was tried and was unusable
+    hid_dev_t hid;
     uint8_t raw_logged;    // first input reports logged for diagnosis
     // Reconnect latency (M5): first radio contact (connection request or
     // our page / LE connect) -> HID channel open -> first input report.

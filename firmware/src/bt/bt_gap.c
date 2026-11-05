@@ -366,7 +366,15 @@ static proto_st_t cmd_list_device(uint8_t index, uint8_t *out, size_t *len) {
     }
     const bond_t *b = &bt_ctx.bonds.entry[index];
     const bt_conn_t *c = bt_conn_by_addr(&bt_ctx.conns, b->addr);
-    *len = proto_device_entry_encode(bt_ctx.bonds.count, index, b, c != NULL,
+    uint8_t flags = 0;
+    if (c != NULL) {
+        flags = PROTO_DEVICE_CONNECTED;
+        if (c->report_mode) {
+            flags |= (uint8_t)(PROTO_DEVICE_REPORT_PROTOCOL |
+                               (uint8_t)(c->hid.layout.caps << PROTO_DEVICE_CAPS_SHIFT));
+        }
+    }
+    *len = proto_device_entry_encode(bt_ctx.bonds.count, index, b, flags,
                                      c != NULL ? c->slot : 0xFF, out);
     return PROTO_ST_OK;
 }

@@ -83,7 +83,7 @@ class FakeDevice:
             atype, cls = self.bonds[i][3:] if len(self.bonds[i]) > 3 else (0, 0x2540)
             return 0, (bytes([len(self.bonds), i]) + addr + bytes([atype]) +
                        cls.to_bytes(3, "little") +
-                       bytes([1 if connected else 0, 1 if connected else 255]) + name.encode())
+                       bytes([int(connected), 1 if connected else 255]) + name.encode())
         if req.cmd == proto.CMD_INJECT:
             self.injected.append(bytes(req.payload))
             if req.payload[0] == proto.INJECT_CONNECT:
@@ -348,12 +348,14 @@ def test_pair_bad_address(capsys):
 
 def test_forget_and_devices(capsys):
     dev = FakeDevice()
-    dev.bonds = [(A, "Keychron K2", True), (bytes(6), "", False), (B, "MX Keys", True, 2, 0x3C1)]
+    dev.bonds = [(A, "Keychron K2", True), (bytes(6), "", False), (B, "MX Keys", 0x4F, 2, 0x3C1)]
     assert run(dev, "devices") == 0
     out = capsys.readouterr().out
     assert "DC:2C:26:A1:B2:C3  connected (slot 1)    BR/EDR keyboard       Keychron K2" in out
     assert "F1:E2:D3:C4:B5:A6  connected (slot 1)    BLE    keyboard       MX Keys" in out
     assert "00:00:00:00:00:00  not connected" in out
+    assert "boot protocol\n" in out
+    assert "report protocol (keyboard, media, leds)" in out
     assert run(dev, "forget", "DC:2C:26:A1:B2:C3") == 0
     assert run(dev, "forget", "--all") == 0
     assert dev.forgotten == [A, bytes([0xFF] * 6)]

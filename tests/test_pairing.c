@@ -61,6 +61,10 @@ static void test_cod_filter(void) {
     TEST_ASSERT_TRUE(bt_cod_is_hid(0x000580)); // mouse
     TEST_ASSERT_FALSE(bt_cod_is_hid(COD_PHONE));
     TEST_ASSERT_FALSE(bt_cod_is_hid(0x240404)); // headset
+    TEST_ASSERT_TRUE(bt_cod_is_pointer_only(0x002580));  // mouse
+    TEST_ASSERT_FALSE(bt_cod_is_pointer_only(COD_KEYBOARD));
+    TEST_ASSERT_FALSE(bt_cod_is_pointer_only(0x0005C0)); // keyboard + pointer combo
+    TEST_ASSERT_FALSE(bt_cod_is_pointer_only(0));        // unknown
 }
 
 static void test_scan_lifecycle(void) {

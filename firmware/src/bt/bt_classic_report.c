@@ -1,0 +1,113 @@
+// Classic HID report protocol (M6): the SDP report descriptor is parsed in
+// core/ and input decoded with it; boot protocol when it has nothing usable.
+// LED output reports framed as the descriptor says. Translation only.
+#include <stdio.h>
+#include <string.h>
+
+#include "bt/bt_internal.h"
+#include "btstack.h"
+#include "core/bt_report.h"
+#include "core/hid_dev.h"
+#include "core/log.h"
+
+// BTstack keeps a pointer to an outgoing report until the channel can send.
+#define LED_REPORT_MAX 8u
+static uint8_t s_led_tx[BRIDGE_MAX_DEVICES][LED_REPORT_MAX];
+
+void classic_request_boot(bt_conn_t *c) {
+    uint8_t st = hid_host_send_set_protocol_mode(c->cid, HID_PROTOCOL_MODE_BOOT);
+    // Busy (e.g. BTstack's own SET_PROTOCOL(report) after an incoming
+    // connection's SDP query): retried when that handshake arrives.
+    c->want_boot = st != ERROR_CODE_SUCCESS;
+    LOG_DEBUG("hid: slot %u SET_PROTOCOL(boot) -> 0x%02x", c->slot, st);
+}
+
+// Once per connection: the descriptor decides how every report is read, so
+// it's what a report-parsing problem needs (decode with hid-decode).
+static void log_descriptor(const bt_conn_t *c, const uint8_t *d, uint16_t len) {
+    LOG_INFO("hid: slot %u descriptor, %u bytes", c->slot, len);
+    for (uint16_t off = 0; off < len; off += 16u) {
+        char hex[3 * 16 + 1] = {0};
+        for (uint16_t i = 0; i < 16u && off + i < len; i++) {
+            snprintf(hex + 3 * i, 4, "%02x ", d[off + i]);
+        }
+        LOG_INFO("hid: slot %u descriptor %03u: %s", c->slot, off, hex);
+    }
+}
+
+// Logs what a layout provides, e.g. "keyboard consumer mouse fn leds".
+void bt_log_layout(const char *who, uint8_t slot, const hid_layout_t *l, unsigned status) {
+    LOG_INFO("%s: slot %u report protocol:%s%s%s%s%s (%u fields%s, parse %u)", who, slot,
+             (l->caps & HID_CAP_KEYBOARD) ? " keyboard" : "",
+             (l->caps & HID_CAP_CONSUMER) ? " consumer" : "",
+             (l->caps & HID_CAP_MOUSE) ? " mouse" : "", (l->caps & HID_CAP_APPLE_FN) ? " fn" : "",
+             (l->caps & HID_CAP_LEDS) ? " leds" : "", l->n_fields,
+             l->fields_lost ? ", some lost" : "", status);
+}
+
+void classic_on_descriptor(const uint8_t *packet) {
+    bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, false,
+                                  hid_subevent_descriptor_available_get_hid_cid(packet));
+    if (c == NULL || !bt_ctx.settings->report_protocol) return;
+    uint8_t status = hid_subevent_descriptor_available_get_status(packet);
+    const uint8_t *d = hid_descriptor_storage_get_descriptor_data(c->cid);
+    uint16_t len = hid_descriptor_storage_get_descriptor_len(c->cid);
+    if (status != ERROR_CODE_SUCCESS || d == NULL || len == 0u) {
+        LOG_INFO("hid: slot %u no report descriptor (0x%02x): boot protocol", c->slot, status);
+        classic_request_boot(c);
+        return;
+    }
+    log_descriptor(c, d, len);
+    hid_desc_status_t st = hid_desc_parse(&c->hid.layout, 0, d, len);
+    if (!hid_layout_usable(&c->hid.layout)) {
+        LOG_INFO("hid: slot %u descriptor (%u bytes, parse %u) has no keys or mouse: boot protocol",
+                 c->slot, len, st);
+        classic_request_boot(c);
+        return;
+    }
+    c->report_mode = true;
+    bt_log_layout("hid", c->slot, &c->hid.layout, st);
+    // The connect-time LED push may have gone out in boot framing.
+    bt_conn_led_request(c, bt_ctx.hub->usb.leds);
+}
+
+// Report protocol: [0xA1][id if the descriptor uses IDs][body].
+void classic_layout_report(bt_conn_t *c, const uint8_t *r, uint16_t len) {
+    size_t head = c->hid.layout.uses_ids ? 2u : 1u;
+    if (len < head || r[0] != BT_HIDP_DATA_INPUT) {
+        hub_report_ignored(bt_ctx.hub);
+        return;
+    }
+    uint8_t id = c->hid.layout.uses_ids ? r[1] : 0u;
+    if (hid_dev_report(&c->hid, bt_ctx.hub, c->slot, 0, id, r + head, len - head, bt_now_ms())) {
+        bt_note_first_report(c);
+    }
+}
+
+void classic_on_set_protocol_response(const uint8_t *packet) {
+    bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, false,
+                                  hid_subevent_set_protocol_response_get_hid_cid(packet));
+    LOG_INFO("hid: slot %d SET_PROTOCOL handshake 0x%02x, protocol %u", c ? c->slot : -1,
+             hid_subevent_set_protocol_response_get_handshake_status(packet),
+             hid_subevent_set_protocol_response_get_protocol_mode(packet));
+    if (c != NULL && c->want_boot) classic_request_boot(c);
+}
+
+// Report protocol: the LED output report the descriptor describes, on the
+// interrupt channel. A device without one (a mouse) gets nothing.
+void classic_send_layout_leds(bt_conn_t *c, uint8_t leds, uint32_t now_ms) {
+    uint8_t *buf = s_led_tx[c - bt_ctx.conns.conn];
+    size_t n = hid_dev_led_report(&c->hid, leds, buf, LED_REPORT_MAX);
+    if (n == 0u) {
+        bt_conn_led_sent(c, true, now_ms);
+        bt_conn_led_done(c);
+        return;
+    }
+    const hid_layout_t *l = &c->hid.layout;
+    uint16_t id = l->uses_ids ? l->led_report_id : HID_REPORT_ID_UNDEFINED;
+    uint8_t st = hid_host_send_report(c->cid, id, buf, (uint8_t)n);
+    bt_conn_led_sent(c, st == ERROR_CODE_SUCCESS, now_ms);
+    if (st == ERROR_CODE_SUCCESS) bt_conn_led_done(c);
+    LOG_DEBUG("hid: slot %u leds 0x%02x -> report id %u (%u bytes) %s", c->slot, leds, l->led_report_id,
+              (unsigned)n, st == ERROR_CODE_SUCCESS ? "sent" : "busy, retry");
+}

@@ -69,9 +69,9 @@ static const uint8_t k_desc_extended[] = {
     0xA1, 0x01,       // Collection (Application)
     0x85, HID_REPORT_ID_CONSUMER,
     0x19, 0x01,       //   Usage Minimum (1)
-    0x2A, 0xA0, 0x02, //   Usage Maximum (0x2A0)
+    0x2A, 0xFF, 0x03, //   Usage Maximum (0x3FF): AC Desktop 0x29F/0x2A2 (Apple F3/F4)
     0x15, 0x01,       //   Logical Minimum (1)
-    0x26, 0xA0, 0x02, //   Logical Maximum (0x2A0)
+    0x26, 0xFF, 0x03, //   Logical Maximum (0x3FF)
     0x95, 0x01,       //   Report Count (1)
     0x75, 0x10,       //   Report Size (16)
     0x81, 0x00,       //   Input (Data,Array,Abs)      0 = none

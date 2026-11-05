@@ -47,14 +47,14 @@ size_t proto_device_state_encode(const uint8_t addr[6], uint8_t state, uint8_t s
     return 9u;
 }
 
-size_t proto_device_entry_encode(uint8_t total, uint8_t index, const bond_t *b,
-                                 bool connected, uint8_t slot, uint8_t *out) {
+size_t proto_device_entry_encode(uint8_t total, uint8_t index, const bond_t *b, uint8_t flags,
+                                 uint8_t slot, uint8_t *out) {
     out[0] = total;
     out[1] = index;
     memcpy(out + 2, b->addr, PROTO_ADDR_LEN);
     out[8] = b->atype;
     put_u24(out + 9, b->cod);
-    out[12] = connected ? PROTO_DEVICE_CONNECTED : 0u;
+    out[12] = flags;
     out[13] = slot;
     return 14u + put_str(out + 14, b->name, BOND_NAME_MAX);
 }

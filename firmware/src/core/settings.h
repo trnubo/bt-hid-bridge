@@ -15,6 +15,8 @@ typedef enum {
     SETTING_LOG_LEVEL = 4,              // u8 log_level_t (UART and log stream)
     SETTING_CLASSIC_LED_MODE = 5,       // u8 0 auto, 1..4 forced (bt_led_format_t + 1)
     SETTING_CLASSIC_RECONNECT = 6,      // u8 0/1: page bonded Classic devices (M5)
+    SETTING_REPORT_PROTOCOL = 7,        // u8 0/1: report protocol with descriptors (M6); 0 = boot only
+    SETTING_APPLE_FN_MODE = 8,          // u8 0..2, see core/apple_fn.h (M6)
 } setting_id_t;
 
 typedef struct {
@@ -24,6 +26,8 @@ typedef struct {
     uint8_t log_level;
     uint8_t classic_led_mode;
     uint8_t classic_reconnect;
+    uint8_t report_protocol;
+    uint8_t apple_fn_mode;
 } settings_t;
 
 void settings_defaults(settings_t *s);

@@ -1,4 +1,4 @@
-// State shared by bt_gap.c, bt_classic_hid.c and bt_le_hid.c.
+// State shared by bt_gap.c, bt_classic_hid.c and bt_le_*.c.
 #ifndef BT_BT_INTERNAL_H
 #define BT_BT_INTERNAL_H
 
@@ -24,6 +24,8 @@ extern bt_ctx_t bt_ctx;
 uint32_t bt_now_ms(void);
 // First input report on a connection: logs the reconnect latency once.
 void bt_note_first_report(bt_conn_t *c);
+// "hid: slot N report protocol: keyboard consumer ..." (both transports).
+void bt_log_layout(const char *who, uint8_t slot, const hid_layout_t *l, unsigned status);
 uint16_t bt_lsto_slots(void);
 void bt_save_bonds(void);
 void bt_emit_device_state(const uint8_t addr[6], uint8_t state, uint8_t status, uint8_t slot);
@@ -43,11 +45,17 @@ void bt_classic_hid_reapply_lsto(void);
 void bt_classic_hid_connection_request(const uint8_t addr[6]); // HCI connection request (incoming)
 // Bonded Classic devices to try to reach after boot (bridge-initiated paging).
 void bt_classic_hid_want_bonds(void);
+// bt_classic_report.c (report protocol, M6)
+void classic_on_descriptor(const uint8_t *packet);
+void classic_on_set_protocol_response(const uint8_t *packet);
+void classic_request_boot(bt_conn_t *c);
+void classic_layout_report(bt_conn_t *c, const uint8_t *r, uint16_t len);
+void classic_send_layout_leds(bt_conn_t *c, uint8_t leds, uint32_t now_ms);
 
 // bt_dump.c: BTstack logs and HCI events into our log (debug level).
 void bt_dump_init(void);
 
-// bt_le_hid.c
+// bt_le_link.c, bt_le_hids.c
 void bt_le_init(void);
 void bt_le_apply_settings(void);
 void bt_le_hci_event(const uint8_t *packet);

@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 
+#include "core/apple_fn.h"
 #include "core/log.h"
 
 typedef struct {
@@ -21,6 +22,8 @@ static const setting_desc_t k_settings[] = {
     {SETTING_LOG_LEVEL, 1, LOG_LEVEL_DEBUG, LOG_LEVEL_NONE, LOG_LEVEL_INFO},
     {SETTING_CLASSIC_LED_MODE, 1, 0, 4, 0},
     {SETTING_CLASSIC_RECONNECT, 1, 0, 1, 1},
+    {SETTING_REPORT_PROTOCOL, 1, 0, 1, 1},
+    {SETTING_APPLE_FN_MODE, 1, 0, APPLE_FN_MODE_MAX, APPLE_FN_MEDIA_FIRST},
 };
 #define SETTINGS_COUNT (sizeof k_settings / sizeof k_settings[0])
 
@@ -39,6 +42,8 @@ static uint16_t get_value(const settings_t *s, uint8_t id) {
     case SETTING_LOG_LEVEL: return s->log_level;
     case SETTING_CLASSIC_LED_MODE: return s->classic_led_mode;
     case SETTING_CLASSIC_RECONNECT: return s->classic_reconnect;
+    case SETTING_REPORT_PROTOCOL: return s->report_protocol;
+    case SETTING_APPLE_FN_MODE: return s->apple_fn_mode;
     default: return 0;
     }
 }
@@ -51,6 +56,8 @@ static void put_value(settings_t *s, uint8_t id, uint16_t v) {
     case SETTING_LOG_LEVEL: s->log_level = (uint8_t)v; break;
     case SETTING_CLASSIC_LED_MODE: s->classic_led_mode = (uint8_t)v; break;
     case SETTING_CLASSIC_RECONNECT: s->classic_reconnect = (uint8_t)v; break;
+    case SETTING_REPORT_PROTOCOL: s->report_protocol = (uint8_t)v; break;
+    case SETTING_APPLE_FN_MODE: s->apple_fn_mode = (uint8_t)v; break;
     default: break;
     }
 }
