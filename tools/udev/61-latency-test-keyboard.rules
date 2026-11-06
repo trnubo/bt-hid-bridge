@@ -1,0 +1,11 @@
+# Latency testing (LATENCY.md): lets the logged-in user read and grab the
+# test keyboard's input devices (wired, and over the PC's own Bluetooth), so
+# `latency run` works without root. The bridge's own devices are covered by
+# 60-bt-hid-bridge.rules.
+#
+# This gives the desktop user access to everything typed on that keyboard:
+# remove the file when testing is done.
+#   sudo cp tools/udev/61-latency-test-keyboard.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#   (afterwards: sudo rm /etc/udev/rules.d/61-latency-test-keyboard.rules; same reload)
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="*K10*", TAG+="uaccess"

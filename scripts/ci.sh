@@ -15,7 +15,7 @@ step "venv (bridgectl, hid-tools, pytest)"
 if [[ ! -x $venv/bin/python ]]; then
     python3 -m venv "$venv"
 fi
-"$venv/bin/pip" install -q -e "tools/bridgectl[test]" hid-tools
+"$venv/bin/pip" install -q -e "tools/bridgectl[test]" -e "tools/latency[test]" hid-tools
 
 for type in Release Debug; do
     step "firmware $type"
@@ -25,6 +25,10 @@ for type in Release Debug; do
         -UBRIDGE_ENABLE_RESET_IFACE -UBRIDGE_DEBUG_LOG_REPORTS > /dev/null
     ninja -C "$dir" | grep -A1 -E '^\s+text' || true
 done
+step "latency rig firmware"
+cmake -S rig -B rig/build-ci -G Ninja > /dev/null
+ninja -C rig/build-ci > /dev/null
+
 # Release: no INJECT, no picotool reset interface, no report (keystroke)
 # logging (SPEC M10, SECURITY.md SEC-33/37/38).
 if grep -E '^BRIDGE_(ENABLE_INJECT|ENABLE_RESET_IFACE|DEBUG_LOG_REPORTS):BOOL=ON' \
@@ -62,6 +66,9 @@ done
 
 step "bridgectl tests"
 "$venv/bin/python" -m pytest -q tools/bridgectl/tests
+
+step "latency tool tests"
+"$venv/bin/python" -m pytest -q tools/latency/tests
 
 step "web page codec (headless Chromium, shared vectors)"
 browser=$(command -v chromium-browser || command -v chromium || command -v google-chrome || true)

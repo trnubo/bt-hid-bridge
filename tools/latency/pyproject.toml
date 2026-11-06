@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bhb-latency"
+version = "0.1.0"
+description = "End-to-end keypress latency measurement (LATENCY.md): rig control, runs, analysis"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+plots = ["matplotlib"]
+test = ["pytest"]
+
+[project.scripts]
+latency = "latency.cli:main"
+
+[tool.setuptools]
+packages = ["latency"]

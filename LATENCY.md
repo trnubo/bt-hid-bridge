@@ -44,7 +44,8 @@ The command round trip (`t_ack − t_send`) is typically 1–2 ms with a full-sp
 
 | Item | Use |
 | --- | --- |
-| Raspberry Pi Pico (the spare one) | Test fixture |
+| Raspberry Pi Pico 2 W (the development board; the radio is unused) | Test fixture, running `rig/` firmware |
+| A fresh Raspberry Pi Pico 2 W | The bridge under test (Release firmware) |
 | Omron G3VM-61A1 MOSFET relay (×2) | One to press the key; one for the calibration jig (§4) |
 | Resistors: 220 Ω (×2), 10 kΩ (×1) | LED current limit, calibration pull-up |
 | A spare MX-compatible switch, or two pieces of solid wire | Connection into the K10's hot-swap socket |
@@ -100,7 +101,7 @@ The fixture firmware has a `CAL` command: it raises the LED GPIO and timestamps 
 
 The jitter (standard deviation) of t_on is part of the noise floor of every measurement.
 
-## 5. Fixture firmware (Pico)
+## 5. Fixture firmware (Pico, `rig/`)
 
 Small pico-sdk program; stdio over USB CDC is fine here, since this isn't the bridge.
 
@@ -117,12 +118,34 @@ Small pico-sdk program; stdio over USB CDC is fine here, since this isn't the br
 - Act on the command in the receive path before doing anything else; reply immediately after. No logging between receiving and acting.
 - GPIO drive strength 12 mA; slew fast.
 - Safety: if a press lasts longer than 2 s, release automatically (the host script crashed), so the keyboard is never left with a held key.
+- As built: also `S` (status: pressed, automatic releases so far) and `B` (restart into the USB bootloader; the rig has no picotool reset interface). The rig uses its own USB serial interface, polled continuously in the main loop rather than through pico-sdk's stdio (which polls every 1 ms), so a command acts within microseconds of arriving. Pins: GP15 key relay, GP14 jig relay, GP13 jig sense. `C` streams one line `s <t_on_us> <t_off_us>` per cycle (−1 = timed out after 10 ms) and `done <cycles> <timeouts>`; the host computes the statistics. The host finds the rig by its USB product string "Latency rig".
 
-## 6. Host script (`latency.py`, Linux)
+## 6. Host script (`tools/latency`, Linux)
+
+As built: the `latency` command (`pip install -e tools/latency`, already in the
+project venv; `[plots]` adds matplotlib for the plots). It reads input events
+straight from the kernel, so python-evdev isn't needed, and talks to the rig
+over its tty, so pyserial isn't either. Reading the K10's input devices needs
+`tools/udev/61-latency-test-keyboard.rules` (or root).
+
+```bash
+latency rig version                  # the rig answers
+latency rig echo                     # command round trip (sets the ± of every sample)
+latency calibrate --relay key        # relay in the jig (§4): latency-data/cal-key-<date>.json
+latency devices                      # which input devices each path uses right now
+latency run --paths WDB --cal latency-data/cal-key-<date>.json --note "1 m, line of sight"
+latency run --paths DB --mode idle --cal ...
+latency analyse latency-data/<run>.csv --plots latency-data/plots
+```
+
+`run` interleaves the paths in blocks (default 200 samples) and asks you to
+switch the K10 between blocks; it saves the CSV after every block, and a
+JSON header with the conditions (§8) and the calibration used.
+
 
 Python 3 with `python-evdev` and `pyserial`.
 
-### Setup
+### Design
 
 - Select the input device for the path under test: by name and phys/uniq field (USB K10, BlueZ K10 device, or the bridge).
 - Set the evdev clock to `CLOCK_MONOTONIC` (`EVIOCSCLOCKID`) so event timestamps match `time.monotonic_ns()`.
@@ -142,12 +165,12 @@ Python 3 with `python-evdev` and `pyserial`.
 
 CSV per run: `path, run_id, sample, edge (press/release), t_send, t_ack, t_event, latency_min, latency_max, latency_mid, miss`, plus a JSON header with conditions (§8).
 
-### Analysis (`analyse.py`)
+### Analysis (`latency analyse`)
 
 - Per path and edge: count, misses, median, p95, p99, max, mean ± SD (all on `latency_mid`, after relay correction).
 - Overlaid CDF plot and histogram for W, D and B.
 - Median difference B − D and B − W with bootstrap 95% confidence intervals.
-- If the bridge exposes its internal latency histogram (SPEC Option 2), print it alongside, so the bridge's own processing time can be separated from radio and USB polling time.
+- If the bridge exposes its internal latency histogram (SPEC Option 2), print it alongside, so the bridge's own processing time can be separated from radio and USB polling time. (Not built yet: the bridge has no such histogram.)
 
 ## 7. Test procedure
 

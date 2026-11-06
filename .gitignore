@@ -8,3 +8,5 @@ __pycache__/
 fuzz/build/
 fuzz/corpus/
 *.egg-info/
+rig/build*/
+latency-data/
