@@ -121,6 +121,28 @@ static void test_reboot_and_bootsel(void) {
     TEST_ASSERT_TRUE(s_reboot_bootsel);
 }
 
+static int s_factory_calls;
+static void fake_factory(void) {
+    s_factory_calls++;
+}
+
+static void test_factory_reset(void) {
+    s_factory_calls = 0;
+    // Not provided: UNSUPPORTED, nothing happens.
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_UNSUPPORTED,
+                            run(request(PROTO_CMD_FACTORY_RESET, 1, NULL, 0)).status);
+    TEST_ASSERT_EQUAL_INT(0, s_reboot_calls);
+    s_env.factory_reset = fake_factory;
+    const uint8_t junk[1] = {0};
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_LENGTH,
+                            run(request(PROTO_CMD_FACTORY_RESET, 2, junk, 1)).status);
+    TEST_ASSERT_EQUAL_INT(0, s_factory_calls);
+    TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, run(request(PROTO_CMD_FACTORY_RESET, 3, NULL, 0)).status);
+    TEST_ASSERT_EQUAL_INT(1, s_factory_calls);
+    TEST_ASSERT_EQUAL_INT(1, s_reboot_calls); // a plain restart afterwards
+    TEST_ASSERT_FALSE(s_reboot_bootsel);
+}
+
 static void test_get_settings(void) {
     proto_frame_t r = run(request(PROTO_CMD_GET_SETTINGS, 1, NULL, 0));
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, r.status);
@@ -267,6 +289,7 @@ static void fake_stats(proto_stats_t *st, bool reset) {
     st->slots = 2;
     st->slot[0].kind = 2;
     st->slot[0].reports = 7;
+    st->rate_limited = 5;
 }
 
 static void test_get_stats(void) {
@@ -280,8 +303,9 @@ static void test_get_stats(void) {
     TEST_ASSERT_EQUAL_UINT8(2, r.payload[16]);  // kbq_max
     TEST_ASSERT_EQUAL_UINT8(0, r.payload[17]);  // busy_pct
     TEST_ASSERT_EQUAL_UINT8(2, r.payload[18]);  // slots
-    TEST_ASSERT_EQUAL_UINT8(2, r.payload[19]);  // slot 0 kind
-    TEST_ASSERT_EQUAL_UINT8(7, r.payload[20]);
+    TEST_ASSERT_EQUAL_UINT8(5, r.payload[19]);  // rate_limited (u32)
+    TEST_ASSERT_EQUAL_UINT8(2, r.payload[23]);  // slot 0 kind
+    TEST_ASSERT_EQUAL_UINT8(7, r.payload[24]);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_OK, run(request(PROTO_CMD_GET_STATS, 3, &reset, 1)).status);
     TEST_ASSERT_TRUE(s_stats_reset);
     TEST_ASSERT_EQUAL_UINT8(PROTO_ST_BAD_VALUE, run(request(PROTO_CMD_GET_STATS, 4, &bad, 1)).status);
@@ -307,6 +331,7 @@ int main(void) {
     RUN_TEST(test_payload_on_no_arg_command_rejected);
     RUN_TEST(test_log_subscribe);
     RUN_TEST(test_reboot_and_bootsel);
+    RUN_TEST(test_factory_reset);
     RUN_TEST(test_get_settings);
     RUN_TEST(test_set_setting_vectors);
     RUN_TEST(test_failed_set_leaves_value);

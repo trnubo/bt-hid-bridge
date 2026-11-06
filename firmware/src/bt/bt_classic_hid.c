@@ -128,6 +128,10 @@ static void on_closed(const uint8_t *packet) {
 static void on_report(const uint8_t *packet) {
     bt_conn_t *c = bt_conn_by_cid(&bt_ctx.conns, false, hid_subevent_report_get_hid_cid(packet));
     if (c == NULL) return;
+    if (c->insecure) { // encryption went off; disconnecting (G22)
+        hub_report_ignored(bt_ctx.hub);
+        return;
+    }
     const uint8_t *r = hid_subevent_report_get_report(packet);
     uint16_t len = hid_subevent_report_get_report_len(packet);
 #if BRIDGE_DEBUG_LOG_REPORTS // keystrokes: never in Release (SECURITY.md SEC-33)

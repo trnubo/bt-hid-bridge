@@ -43,6 +43,8 @@ typedef struct {
 
 typedef struct {
     bool active;     // the device is a Magic Mouse 2 (multitouch requested)
+    bool mt_seen;    // a report in multitouch format arrived: the mode is really on
+    uint8_t plain;   // plain-format reports since the enable was accepted (saturates)
     uint8_t buttons; // last buttons passed on (bit 2 = emulated middle)
     mm_touch_t t[MM_TOUCH_IDS];
 } mm_t;
@@ -70,5 +72,13 @@ void mm_parse_record(const uint8_t rec[MM_TOUCH_LEN], mm_record_t *out);
 // report 0x12 length (7, or 13 + 8 x N with N <= 15); `out` is then untouched.
 bool mm_report(mm_t *m, const uint8_t *body, size_t len, uint8_t speed, bool middle,
                mm_out_t *out);
+
+// The mouse accepted the multitouch enable (call when it does): from now on,
+// plain-format reports count as evidence that it didn't switch.
+void mm_enable_accepted(mm_t *m);
+// Accepted, yet only plain reports since (MM_PLAIN_LIMIT of them): the mouse
+// ignored the enable (seen after some bridge restarts, M11); send it again.
+#define MM_PLAIN_LIMIT 8u
+bool mm_enable_ignored(const mm_t *m);
 
 #endif

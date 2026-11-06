@@ -123,7 +123,8 @@ def cmd_devices(c, args) -> int:
                            "name": e.name, "kind": e.kind, "connected": e.connected,
                            "slot": e.slot, "protocol": e.protocol or None,
                            "provides": e.caps, "battery": e.battery,
-                           "battery_age_s": e.battery_age_s, "charging": e.charging}
+                           "battery_age_s": e.battery_age_s, "charging": e.charging,
+                           "security": security_data(e), "magic_mouse": mm_text(e) or None}
                           for e in entries], indent=2))
         return 0
     if not entries:
@@ -136,10 +137,44 @@ def cmd_devices(c, args) -> int:
         if e.connected:
             what = f" ({', '.join(e.caps)})" if e.caps else ""
             print(f"{'':19}{e.protocol} protocol{what}")
-        bat = battery_text(e)
-        if bat:
-            print(f"{'':19}{bat}")
+        for line in (security_text(e), battery_text(e), mm_text(e)):
+            if line:
+                print(f"{'':19}{line}")
     return 0
+
+
+def _method(e) -> str:
+    if e.security & proto.SEC_LEGACY:
+        return "legacy PIN"
+    return "passkey" if e.security & proto.SEC_AUTHENTICATED else "Just Works"
+
+
+def security_text(e) -> str:
+    """How the pairing was made (SECURITY.md SEC-16); weak ones say so."""
+    if not e.security & proto.SEC_KNOWN:
+        return "pairing   unknown (no key stored?)"
+    sc = "Secure Connections" if e.security & proto.SEC_SC else "no Secure Connections"
+    key = f", {e.key_size}-byte key" if e.key_size else ""
+    weak = "  WEAK: " + ("legacy PIN pairing" if e.security & proto.SEC_LEGACY
+                         else "unauthenticated, no passkey was compared") if e.weak else ""
+    return f"pairing   {_method(e)}, {sc}{key}{weak}"
+
+
+def security_data(e) -> dict | None:
+    if not e.security & proto.SEC_KNOWN:
+        return None
+    return {"method": _method(e), "secure_connections": bool(e.security & proto.SEC_SC),
+            "authenticated": bool(e.security & proto.SEC_AUTHENTICATED),
+            "key_size": e.key_size or None, "weak": e.weak}
+
+
+def mm_text(e) -> str:
+    """Magic Mouse 2 multitouch (scrolling) state, '' for other devices."""
+    state = proto.MM_STATES.get(e.mm & 0x0F, f"state {e.mm & 0x0F}")
+    if not state:
+        return ""
+    seen = ", touch reports arriving" if e.mm & proto.MM_REPORTS else ", no touch reports yet"
+    return f"multitouch {state}{seen if state == 'on' else ''}"
 
 
 def add_parsers(sub) -> None:

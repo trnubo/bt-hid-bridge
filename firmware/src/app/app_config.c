@@ -54,6 +54,7 @@ static void get_info(proto_info_t *info) {
         ;
     info->git = BRIDGE_GIT_HASH;
     info->board = PICO_BOARD;
+    bt_versions(info->btstack, info->cyw43, &info->ctrl_hci_revision, &info->ctrl_lmp_subversion);
 }
 
 static void get_status(proto_status_t *st) {
@@ -96,6 +97,7 @@ static void get_stats(proto_stats_t *st, bool reset) {
     st->kbq_max = s_hub->counters.kbq_max;
     st->busy_pct = loop_stats_busy_pct(&s_loop, now);
     st->slots = BRIDGE_MAX_DEVICES;
+    st->rate_limited = s_hub->counters.rate_limited;
     for (uint8_t i = 0; i < BRIDGE_MAX_DEVICES; i++) {
         const device_t *d = devices_get(&s_hub->devices, i);
         st->slot[i].kind = d != NULL ? (uint8_t)d->kind : 0u;
@@ -126,6 +128,14 @@ static void setting_changed(uint8_t id) {
 
 static cmd_env_t s_env;
 
+static void factory_reset(void) {
+    static const uint8_t all[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    LOG_WARN("factory reset: forgetting all devices, settings to defaults");
+    if (s_env.bt != NULL) (void)s_env.bt->forget(all);
+    settings_defaults(s_settings);
+    app_save_settings();
+}
+
 // A host that starts reading the log missed the start-up lines.
 static void set_log_subscribed(bool on) {
     log_stream_set_enabled(on);
@@ -145,6 +155,7 @@ static const cmd_env_t k_env = {
     .get_status = get_status,
     .get_stats = get_stats,
     .request_reboot = request_reboot,
+    .factory_reset = factory_reset,
     .set_log_subscribed = set_log_subscribed,
     .setting_changed = setting_changed,
 #if BRIDGE_ENABLE_INJECT
@@ -187,13 +198,15 @@ static void respond(const proto_frame_t *req) {
 }
 
 static const char *const k_presence_says[] = {
-    [PROTO_CMD_PAIR] = "pair", [PROTO_CMD_FORGET] = "forget", [PROTO_CMD_REBOOT_BOOTSEL] = "bootloader"};
+    [PROTO_CMD_PAIR] = "pair", [PROTO_CMD_FORGET] = "forget", [PROTO_CMD_REBOOT_BOOTSEL] = "bootloader",
+    [PROTO_CMD_FACTORY_RESET] = "factory reset"};
 
 // Commands that could let host software take over the bridge wait for a
 // press of the button (core/presence.h, SECURITY.md SEC-36).
 static bool hold_for_presence(const proto_frame_t *req) {
     if (!presence_needed(req)) return false;
-    if (req->cmd != PROTO_CMD_REBOOT_BOOTSEL && s_env.bt == NULL) return false; // UNSUPPORTED anyway
+    bool bt_cmd = req->cmd == PROTO_CMD_PAIR || req->cmd == PROTO_CMD_FORGET;
+    if (bt_cmd && s_env.bt == NULL) return false; // UNSUPPORTED anyway
     if (!presence_hold(&s_presence, req, app_now_ms())) {
         proto_frame_t resp;
         proto_response_init(&resp, req, PROTO_ST_BUSY); // one at a time

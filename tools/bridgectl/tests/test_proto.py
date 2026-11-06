@@ -38,6 +38,9 @@ def test_info(v):
     assert i.build_flags == v["build_flags"]
     assert i.git == v["git"][:20]
     assert i.board == v["board"][:16]
+    assert list(i.btstack) == v["btstack"] and list(i.cyw43) == v["cyw43"]
+    assert (i.ctrl_hci_revision, i.ctrl_lmp_subversion) == (
+        v["ctrl_hci_revision"], v["ctrl_lmp_subversion"])
 
 
 @pytest.mark.parametrize("v", VECTORS["status"], ids=lambda v: v["name"])
@@ -131,6 +134,17 @@ def test_device_entry(v):
     assert e.battery_age_s == (None if v["battery_age"] == 65535 else v["battery_age"])
     assert e.charging == (e.battery is not None and bool(v["flags"] & 0x80))
     assert e.slot == (None if v["slot"] == 255 else v["slot"])
+    assert (e.security, e.key_size, e.mm) == (v["security"], v["key_size"], v["mm"])
+
+
+def test_weak_pairing():
+    e = proto.DeviceEntry(1, 0, security=proto.SEC_KNOWN | proto.SEC_SC)
+    assert e.weak  # Just Works
+    e.security |= proto.SEC_AUTHENTICATED
+    assert not e.weak
+    e.security |= proto.SEC_LEGACY
+    assert e.weak
+    assert not proto.DeviceEntry(1, 0).weak  # unknown: no claim
 
 
 @pytest.mark.parametrize("v", VECTORS["battery"], ids=lambda v: v["name"])
@@ -164,14 +178,15 @@ def test_stats(v):
     assert (s.window_ms, s.loops, s.loop_max_us, s.reports_ignored, s.kbq_max, s.busy_pct) == (
         v["window_ms"], v["loops"], v["loop_max_us"], v["reports_ignored"], v["kbq_max"],
         v["busy_pct"])
+    assert s.rate_limited == v["rate_limited"]
     assert s.slots == [(sl["kind"], sl["reports"]) for sl in v["slot"]]
 
 
 def test_stats_truncated():
     with pytest.raises(proto.DecodeError):
-        proto.decode_stats(bytes(18))
+        proto.decode_stats(bytes(22))
     with pytest.raises(proto.DecodeError):
-        proto.decode_stats(bytes(18) + b"\x02" + bytes(5))  # says 2 slots, has 1
+        proto.decode_stats(bytes(18) + b"\x02" + bytes(4 + 5))  # says 2 slots, has 1
 
 
 def test_device_kind():

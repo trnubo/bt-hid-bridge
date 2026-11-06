@@ -13,7 +13,8 @@ bool presence_needed(const proto_frame_t *req) {
     switch (req->cmd) {
     case PROTO_CMD_PAIR: return req->len >= 6u && req->len <= 8u;
     case PROTO_CMD_FORGET: return req->len == 6u;
-    case PROTO_CMD_REBOOT_BOOTSEL: return req->len == 0u;
+    case PROTO_CMD_REBOOT_BOOTSEL:
+    case PROTO_CMD_FACTORY_RESET: return req->len == 0u;
     default: return false;
     }
 }

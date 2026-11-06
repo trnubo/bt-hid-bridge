@@ -20,6 +20,7 @@ class FakeDevice:
         self.settings = {1: 0, 2: 2000, 3: 2000, 4: 1, 5: 0, 6: 1}
         self.subscribed = False
         self.battery = {}  # addr -> (level, age lo, age hi)
+        self.security = {}  # addr -> (security, key size, magic mouse)
         self.rebooted = None
         self.out = deque()
         self.event_seq = 0
@@ -50,7 +51,9 @@ class FakeDevice:
     def _handle(self, req):
         if req.cmd == proto.CMD_GET_INFO:
             return 0, (bytes([1, 0, 1, 0]) + (5).to_bytes(2, "little") +
-                       b"abc123".ljust(20, b"\0") + b"pico2_w".ljust(16, b"\0"))
+                       b"abc123".ljust(20, b"\0") + b"pico2_w".ljust(16, b"\0") +
+                       bytes([1, 6, 2, 1, 1, 0]) + (0x1234).to_bytes(2, "little") +
+                       (0x2257).to_bytes(2, "little"))
         if req.cmd == proto.CMD_GET_STATUS:
             words = list(range(1, 13))
             words[3] = self.dropped
@@ -61,6 +64,7 @@ class FakeDevice:
                 self.stats_resets += 1
             body = (10000).to_bytes(4, "little") + (200000).to_bytes(4, "little")
             body += (1500).to_bytes(4, "little") + (7).to_bytes(4, "little") + bytes([1, 12, 4])
+            body += (0).to_bytes(4, "little")  # rate_limited
             body += b"".join(bytes([k]) + r.to_bytes(4, "little") for k, r in self.slot_reports)
             return 0, body
         if req.cmd == proto.CMD_SCAN_START:
@@ -86,7 +90,8 @@ class FakeDevice:
             return 0, (bytes([len(self.bonds), i]) + addr + bytes([atype]) +
                        cls.to_bytes(3, "little") +
                        bytes([int(connected), 1 if connected else 255]) +
-                       bytes(self.battery.get(addr, (255, 0xFF, 0xFF))) + name.encode())
+                       bytes(self.battery.get(addr, (255, 0xFF, 0xFF))) +
+                       bytes(self.security.get(addr, (0, 0, 0))) + name.encode())
         if req.cmd == proto.CMD_INJECT:
             self.injected.append(bytes(req.payload))
             if req.payload[0] == proto.INJECT_CONNECT:
@@ -111,6 +116,9 @@ class FakeDevice:
             return 0, b""
         if req.cmd in (proto.CMD_REBOOT, proto.CMD_REBOOT_BOOTSEL):
             self.rebooted = "bootsel" if req.cmd == proto.CMD_REBOOT_BOOTSEL else "normal"
+            return 0, b""
+        if req.cmd == proto.CMD_FACTORY_RESET:
+            self.rebooted = "factory reset"
             return 0, b""
         return 1, b""
 
@@ -154,6 +162,7 @@ def test_info(capsys):
     assert run(FakeDevice(), "info") == 0
     out = capsys.readouterr().out
     assert "0.1.0 (abc123)" in out and "pico2_w" in out and "debug, reset-iface" in out
+    assert "BTstack 1.6.2, cyw43 1.1.0, controller rev 0x1234 lmp 0x2257" in out
 
 
 def test_status_json(capsys):
@@ -383,6 +392,45 @@ def test_devices_battery(capsys):
     out = capsys.readouterr().out
     assert "battery 51%, charging" in out
     assert "battery 12%, LOW, reported 2 h ago" in out
+
+
+def test_devices_security_and_magic_mouse(capsys):
+    dev = FakeDevice()
+    dev.bonds = [(A, "Magic Mouse", True), (B, "Old keyboard", False), (bytes(6), "?", False)]
+    dev.security = {A: (proto.SEC_KNOWN | proto.SEC_SC, 16, 2 | proto.MM_REPORTS),
+                    B: (proto.SEC_KNOWN | proto.SEC_LEGACY, 0, 0)}
+    assert run(dev, "devices") == 0
+    out = capsys.readouterr().out
+    assert ("pairing   Just Works, Secure Connections, 16-byte key  WEAK: unauthenticated, "
+            "no passkey was compared") in out
+    assert "multitouch on, touch reports arriving" in out
+    assert "pairing   legacy PIN, no Secure Connections  WEAK: legacy PIN pairing" in out
+    assert "pairing   unknown" in out
+    assert run(dev, "--json", "devices") == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data[0]["security"] == {"method": "Just Works", "secure_connections": True,
+                                   "authenticated": False, "key_size": 16, "weak": True}
+    assert data[0]["magic_mouse"] == "multitouch on, touch reports arriving"
+    assert data[2]["security"] is None and data[2]["magic_mouse"] is None
+
+
+def test_magic_mouse_states(capsys):
+    dev = FakeDevice()
+    dev.bonds = [(A, "Magic Mouse", True)]
+    for mm, text in [(2, "multitouch on, no touch reports yet"), (3, "multitouch refused"),
+                     (5, "multitouch off (settings)")]:
+        dev.security = {A: (proto.SEC_KNOWN | proto.SEC_SC, 16, mm)}
+        assert run(dev, "devices") == 0
+        assert text in capsys.readouterr().out
+
+
+def test_factory_reset_waits_for_the_button(capsys):
+    dev = FakeDevice()
+    dev.presence = "press"
+    assert run(dev, "factory-reset") == 0
+    out = capsys.readouterr().out
+    assert "Press the BOOTSEL button" in out and "Factory reset" in out
+    assert dev.rebooted == "factory reset"
 
 
 def test_devices_empty(capsys):

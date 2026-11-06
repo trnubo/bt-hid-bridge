@@ -49,7 +49,8 @@ def main():
         " uint8_t payload[59]; size_t payload_len; uint8_t bytes[64]; size_t bytes_len; } tv_frame_t;",
         "typedef struct { const char *name; uint8_t bytes[64]; size_t len; const char *error; } tv_decode_error_t;",
         "typedef struct { const char *name; uint8_t fw[3]; uint16_t build_flags; const char *git;"
-        " const char *board; uint8_t payload[59]; size_t len; } tv_info_t;",
+        " const char *board; uint8_t btstack[3], cyw43[3]; uint16_t ctrl_hci_revision, ctrl_lmp_subversion;"
+        " uint8_t payload[59]; size_t len; } tv_info_t;",
         "typedef struct { const char *name; uint8_t flags, protocol_if0, protocol_if1, leds, reset_reason;"
         " uint32_t words[12]; uint8_t devices, bt_state, pairing_state; uint8_t payload[59]; size_t len; }"
         " tv_status_t;",
@@ -65,7 +66,8 @@ def main():
         " const char *text;"
         " uint8_t payload[59]; size_t len; } tv_scan_result_t;",
         "typedef struct { const char *name; uint32_t window_ms, loops, loop_max_us, reports_ignored;"
-        " uint8_t kbq_max, busy_pct, slots; uint8_t kinds[8]; uint32_t reports[8]; uint8_t payload[59]; size_t len; }"
+        " uint8_t kbq_max, busy_pct, slots; uint32_t rate_limited; uint8_t kinds[8]; uint32_t reports[8];"
+        " uint8_t payload[59]; size_t len; }"
         " tv_stats_t;",
         "typedef struct { const char *name; uint8_t addr[6]; uint32_t passkey; uint8_t payload[59]; size_t len; }"
         " tv_passkey_t;",
@@ -75,7 +77,8 @@ def main():
         " size_t len; } tv_device_state_t;",
         "typedef struct { const char *name; uint8_t total, index; uint8_t addr[6]; uint8_t atype; uint32_t cod;"
         " uint8_t flags;"
-        " uint8_t slot; uint8_t battery; uint16_t battery_age; const char *text; uint8_t payload[59];"
+        " uint8_t slot; uint8_t battery; uint16_t battery_age; uint8_t security, key_size, mm;"
+        " const char *text; uint8_t payload[59];"
         " size_t len; } tv_device_entry_t;",
         "typedef struct { const char *name; uint8_t addr[6]; uint8_t level; bool charging;"
         " uint8_t payload[59]; size_t len; } tv_battery_t;",
@@ -93,7 +96,9 @@ def main():
         for e in v["decode_errors"]])
     emit_array(out, "tv_info_t", "tv_infos", [
         f"{c_str(i['name'])}, {{{', '.join(map(str, i['fw']))}}}, {i['build_flags']}, "
-        f"{c_str(i['git'])}, {c_str(i['board'])}, {bytes_field(i['payload'])}"
+        f"{c_str(i['git'])}, {c_str(i['board'])}, {{{', '.join(map(str, i['btstack']))}}}, "
+        f"{{{', '.join(map(str, i['cyw43']))}}}, {i['ctrl_hci_revision']}, {i['ctrl_lmp_subversion']}, "
+        f"{bytes_field(i['payload'])}"
         for i in v["info"]])
     words = ["uptime_s", "reports_in", "reports_out", "reports_dropped", "cfg_rx", "cfg_tx",
              "cfg_errors", "events_dropped", "reset_chip_raw", "reset_wd_raw", "wakeups",
@@ -125,6 +130,7 @@ def main():
         reports = [f"{sl['reports']}u" for sl in e["slot"]] or ["0u"]
         return (f"{c_str(e['name'])}, {e['window_ms']}u, {e['loops']}u, {e['loop_max_us']}u, "
                 f"{e['reports_ignored']}u, {e['kbq_max']}, {e['busy_pct']}, {len(e['slot'])}, "
+                f"{e['rate_limited']}u, "
                 f"{{{', '.join(map(str, kinds))}}}, {{{', '.join(reports)}}}, "
                 f"{bytes_field(e['payload'])}")
 
@@ -152,7 +158,8 @@ def main():
         f"{bytes_field(e['payload'])}" for e in v["device_state"]])
     emit_array(out, "tv_device_entry_t", "tv_device_entries", [
         f"{c_str(e['name'])}, {e['total']}, {e['index']}, {addr(e['addr'])}, {e['atype']}, {e['cod']}u, "
-        f"{e['flags']}, {e['slot']}, {e['battery']}, {e['battery_age']}, {c_str(e['text'])}, "
+        f"{e['flags']}, {e['slot']}, {e['battery']}, {e['battery_age']}, {e['security']}, "
+        f"{e['key_size']}, {e['mm']}, {c_str(e['text'])}, "
         f"{bytes_field(e['payload'])}" for e in v["device_entry"]])
     emit_array(out, "tv_battery_t", "tv_batteries", [
         f"{c_str(e['name'])}, {addr(e['addr'])}, {e['level']}, {'true' if e['charging'] else 'false'}, "

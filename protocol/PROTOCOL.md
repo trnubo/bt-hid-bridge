@@ -1,7 +1,12 @@
 # Config protocol
 
-Version **9**.
+Version **10**.
 
+Changes from 9: FACTORY_RESET (0x09, needs presence); Info gained the
+BTstack, cyw43-driver and controller firmware versions (52 bytes); the
+device entry gained security, key size and Magic Mouse bytes before the name
+(name moves to offset 20); Stats gained `rate_limited` at offset 19 (slots
+start at 23, at most 7).
 Changes from 8: presence confirmation (PAIR, FORGET and REBOOT_BOOTSEL wait
 for a press of the bridge's button: PRESENCE_REQUIRED event 0x07, status 6
 DENIED); PAIR takes an optional flags byte (bit 0: allow legacy PIN pairing).
@@ -78,14 +83,14 @@ On any error the response payload is empty.
 
 ### Presence confirmation
 
-PAIR, FORGET and REBOOT_BOOTSEL could let any program on the host (or a
+PAIR, FORGET, REBOOT_BOOTSEL and FACTORY_RESET could let any program on the host (or a
 website given WebHID access) take over the bridge, so they need a person at
 the bridge (SECURITY.md SEC-36). A well-formed request of one of them is not
 answered at once: the bridge sends a PRESENCE_REQUIRED event, its status LED
 double-flashes, and the command runs when the BOOTSEL button is pressed and
 released (under 5 s). The response then arrives as usual (same seq), or with
 status DENIED after the timeout. Other commands are answered meanwhile;
-another of the three gets BUSY while one is waiting. Clients wait at least
+another of these gets BUSY while one is waiting. Clients wait at least
 the timeout plus a margin for these responses. Malformed requests get their
 error at once. Holding BOOTSEL for 5 s or more still means button pairing or
 forget all (SPEC M7); those are physical already.
@@ -102,6 +107,7 @@ forget all (SPEC M7); those are physical already.
 | 0x06 | GET_SETTINGS | none | Settings list |
 | 0x07 | SET_SETTING | one Settings entry | the stored entry, echoed |
 | 0x08 | GET_STATS | none, or `[flags u8]`: bit 0 starts a new window after reading | Stats (19 + 5 per slot bytes). BAD_VALUE for unknown flag bits |
+| 0x09 | FACTORY_RESET | none | needs presence; none; forgets every device (as FORGET all), resets every setting to its default (saved), then reboots ~50 ms after the response is sent |
 | 0x10 | INJECT | see below; debug builds only | see below |
 | 0x20 | SCAN_START | `[seconds u8]` 1..60 | none; Classic inquiry and BLE scan together. SCAN_RESULT events, then DEVICE_STATE "scan complete" after the given time. BUSY while pairing or Bluetooth isn't up; BAD_VALUE for 0 or > 60. Bonded BLE devices can't reconnect while a scan runs |
 | 0x21 | SCAN_STOP | none | none |
@@ -133,6 +139,13 @@ listening: that would stop the others.
 | 4 | 2 | build flags: bit 0 debug build, bit 1 INJECT compiled in, bit 2 picotool reset interface |
 | 6 | 20 | git describe, ASCII, zero-padded (truncated to 20) |
 | 26 | 16 | board name, ASCII, zero-padded |
+| 42 | 3 | BTstack version: major, minor, patch |
+| 45 | 3 | cyw43-driver version: major, minor, patch |
+| 48 | 2 | Bluetooth controller HCI revision (from Read Local Version Information; 0 = not read yet) |
+| 50 | 2 | Bluetooth controller LMP subversion (its firmware build; 0 = not read yet) |
+
+The versions are there so a published Bluetooth vulnerability can be checked
+against the bridge (SECURITY.md SEC-39).
 
 ### Status
 
@@ -166,7 +179,7 @@ Reset reasons: 0 unknown, 1 power-on, 2 brown-out, 3 run-pin, 4 debugger,
 
 ### Device entry (LIST_DEVICES)
 
-`[total][index][addr 6][atype][class u24][flags][slot, 0xFF = none][battery u8][battery_age u16][name...]`;
+`[total][index][addr 6][atype][class u24][flags][slot, 0xFF = none][battery u8][battery_age u16][security][key_size][mm][name...]`;
 class: Classic class of device, or BLE GAP appearance (0 = unknown). Name up
 to 24 bytes. battery: percent 0..100 as the device last reported it, 0xFF =
 never reported; for a device that isn't connected, its last report before
@@ -184,6 +197,26 @@ since that report (saturates at 65534), 0xFFFF = never. Flags:
 | 6 | keyboard LEDs (output report) |
 | 7 | battery charging (with a known battery level) |
 
+security: what the pairing achieved (SECURITY.md SEC-16), read from the
+stored key, so it is there for devices that aren't connected too:
+
+| Bit | Meaning |
+| --- | --- |
+| 0 | known: a key is stored and the other bits are valid |
+| 1 | Secure Connections (P-256) |
+| 2 | authenticated: a passkey or number was compared (MITM protection) |
+| 3 | legacy PIN pairing (pre-2.1 keyboard) |
+
+A pairing is *weak* if it is known and either unauthenticated (Just Works)
+or legacy. key_size: encryption key size in bytes (Classic: of the live
+link, 0 when not connected; BLE: of the stored key); 0 = unknown.
+
+mm: Magic Mouse 2 multitouch (M9). Low 4 bits: 0 not a Magic Mouse (or not
+connected), 1 enabling, 2 on (the mouse accepted it), 3 refused (points and
+clicks only), 4 not sent (control channel stayed busy), 5 off (settings 9
+and 10 are both 0). Bit 7: reports in multitouch format have arrived, so the
+mode really is on.
+
 ### Stats (GET_STATS)
 
 For benchmarks (M4). The window starts at boot and again after a request with
@@ -197,8 +230,9 @@ flag bit 0.
 | 12 | 4 | reports_ignored: device reports not used (other report IDs, malformed); expected with some devices, since boot |
 | 16 | 1 | kbq_max: keyboard state queue high-water mark since boot (8 = it overflowed; see `reports_dropped`) |
 | 17 | 1 | busy_pct: share of the window spent working rather than sleeping, 0..100 |
-| 18 | 1 | slots: device table size (BRIDGE_MAX_DEVICES, at most 8) |
-| 19 | 5 × slots | per slot: `[kind u8][reports u32]`: kind as INJECT GET (0 free); reports accepted since the device connected |
+| 18 | 1 | slots: device table size (BRIDGE_MAX_DEVICES, at most 7) |
+| 19 | 4 | rate_limited: reports dropped since boot because one Bluetooth device sent more than 1000 in a second (SECURITY.md SEC-30) |
+| 23 | 5 × slots | per slot: `[kind u8][reports u32]`: kind as INJECT GET (0 free); reports accepted since the device connected |
 
 ### Settings
 

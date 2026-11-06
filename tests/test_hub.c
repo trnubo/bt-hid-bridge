@@ -294,6 +294,33 @@ static void test_per_device_report_count_and_ignored(void) {
     TEST_ASSERT_EQUAL_UINT32(0, h.counters.reports_dropped);
 }
 
+// SECURITY.md SEC-30: a flooding Bluetooth device is capped per second.
+static void test_rate_limit_per_bluetooth_device(void) {
+    int bt = hub_connect(&h, DEV_KIND_CLASSIC);
+    int other = hub_connect(&h, DEV_KIND_BLE);
+    uint32_t t = 5000;
+    for (uint32_t i = 0; i < HUB_RATE_MAX; i++) {
+        TEST_ASSERT_TRUE(hub_mouse(&h, (uint8_t)bt, 0, 1, 0, 0, 0, t + i % 1000u));
+    }
+    TEST_ASSERT_FALSE(hub_mouse(&h, (uint8_t)bt, 0, 1, 0, 0, 0, t + 999));
+    TEST_ASSERT_FALSE(hub_mouse(&h, (uint8_t)bt, 0, 1, 0, 0, 0, t + 999));
+    TEST_ASSERT_EQUAL_UINT32(2, h.counters.rate_limited);
+    TEST_ASSERT_EQUAL_UINT32(HUB_RATE_MAX, devices_get(&h.devices, (uint8_t)bt)->reports);
+    // Other devices keep their own budget.
+    TEST_ASSERT_TRUE(hub_mouse(&h, (uint8_t)other, 0, 1, 0, 0, 0, t + 999));
+    // The next second starts afresh.
+    TEST_ASSERT_TRUE(hub_mouse(&h, (uint8_t)bt, 0, 1, 0, 0, 0, t + 1000));
+    TEST_ASSERT_EQUAL_UINT32(2, h.counters.rate_limited);
+}
+
+static void test_rate_limit_skips_virtual_devices(void) {
+    int v = hub_connect(&h, DEV_KIND_VIRTUAL);
+    for (uint32_t i = 0; i < HUB_RATE_MAX + 50u; i++) {
+        TEST_ASSERT_TRUE(hub_mouse(&h, (uint8_t)v, 0, 1, 0, 0, 0, 0));
+    }
+    TEST_ASSERT_EQUAL_UINT32(0, h.counters.rate_limited);
+}
+
 // --- §5.4 stuck keys ----------------------------------------------------------
 
 static void test_disconnect_releases_keys(void) {
@@ -522,5 +549,7 @@ int main(void) {
     RUN_TEST(test_queue_cleared_by_suspend_and_route_switch);
     RUN_TEST(test_queued_state_invisible_on_route_is_skipped);
     RUN_TEST(test_per_device_report_count_and_ignored);
+    RUN_TEST(test_rate_limit_per_bluetooth_device);
+    RUN_TEST(test_rate_limit_skips_virtual_devices);
     return UNITY_END();
 }

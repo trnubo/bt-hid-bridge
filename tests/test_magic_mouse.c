@@ -99,12 +99,38 @@ static void test_lengths(void) {
     const uint8_t b[MM_HEADER_LEN + 16u * MM_TOUCH_LEN] = {0};
     mm_out_t o;
     TEST_ASSERT_TRUE(mm_report(&mm, b, MM_PLAIN_LEN, 32, false, &o)); // not in multitouch mode
+    TEST_ASSERT_FALSE(mm.mt_seen);
+    TEST_ASSERT_FALSE(mm_report(&mm, b, MM_HEADER_LEN + 3u, 32, false, &o));
+    TEST_ASSERT_FALSE(mm.mt_seen); // malformed: no evidence either way
     TEST_ASSERT_TRUE(mm_report(&mm, b, MM_HEADER_LEN, 32, false, &o));
+    TEST_ASSERT_TRUE(mm.mt_seen); // the mouse really is in multitouch mode (LIST_DEVICES)
     TEST_ASSERT_TRUE(mm_report(&mm, b, MM_HEADER_LEN + 15u * MM_TOUCH_LEN, 32, false, &o));
     TEST_ASSERT_FALSE(mm_report(&mm, b, MM_HEADER_LEN + 16u * MM_TOUCH_LEN, 32, false, &o));
     TEST_ASSERT_FALSE(mm_report(&mm, b, MM_HEADER_LEN + 3u, 32, false, &o));
     TEST_ASSERT_FALSE(mm_report(&mm, b, 8, 32, false, &o));
     TEST_ASSERT_FALSE(mm_report(&mm, b, 0, 32, false, &o));
+}
+
+// M11: the mouse can accept the enable yet keep sending plain reports.
+static void test_enable_ignored(void) {
+    const uint8_t b[MM_HEADER_LEN + MM_TOUCH_LEN] = {0};
+    mm_out_t o;
+    mm.active = true;
+    for (unsigned i = 0; i < MM_PLAIN_LIMIT; i++) mm_report(&mm, b, MM_PLAIN_LEN, 32, false, &o);
+    mm_enable_accepted(&mm); // plain reports before the acceptance don't count
+    TEST_ASSERT_FALSE(mm_enable_ignored(&mm));
+    for (unsigned i = 0; i + 1u < MM_PLAIN_LIMIT; i++) mm_report(&mm, b, MM_PLAIN_LEN, 32, false, &o);
+    TEST_ASSERT_FALSE(mm_enable_ignored(&mm));
+    mm_report(&mm, b, MM_PLAIN_LEN, 32, false, &o);
+    TEST_ASSERT_TRUE(mm_enable_ignored(&mm));
+    mm_enable_accepted(&mm); // sent again: start counting afresh
+    TEST_ASSERT_FALSE(mm_enable_ignored(&mm));
+    // A multitouch report proves it switched, whatever came before.
+    for (unsigned i = 0; i < MM_PLAIN_LIMIT; i++) mm_report(&mm, b, MM_PLAIN_LEN, 32, false, &o);
+    mm_report(&mm, b, MM_HEADER_LEN + MM_TOUCH_LEN, 32, false, &o);
+    TEST_ASSERT_FALSE(mm_enable_ignored(&mm));
+    mm.active = false; // refused or not a Magic Mouse: nothing to resend
+    TEST_ASSERT_FALSE(mm_enable_ignored(&mm));
 }
 
 // Speed 32: one detent per (64 - 32) * 7 = 224 units, the rest carried over.
@@ -257,6 +283,7 @@ int main(void) {
     RUN_TEST(test_detect);
     RUN_TEST(test_record_decode);
     RUN_TEST(test_lengths);
+    RUN_TEST(test_enable_ignored);
     RUN_TEST(test_vertical_scroll);
     RUN_TEST(test_horizontal_scroll_and_speed);
     RUN_TEST(test_no_jump_without_start);

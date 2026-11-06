@@ -214,6 +214,10 @@ static void on_le_connection_complete(const uint8_t *packet) {
         gap_disconnect(handle);
         return;
     }
+    if (bt_security_blocked(addr)) { // failed to authenticate recently (G12)
+        gap_disconnect(handle);
+        return;
+    }
     le_link_t *l = NULL;
     for (size_t i = 0; i < sizeof le_links / sizeof le_links[0] && l == NULL; i++) {
         if (!le_links[i].used) l = &le_links[i];

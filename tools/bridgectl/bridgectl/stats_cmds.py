@@ -15,7 +15,8 @@ def _format(st: proto.Stats, status: proto.Status, dropped: int | None = None) -
              f"kb queue max  {st.kbq_max} (states waiting for a USB poll; 8 = overflow)",
              f"ignored       {st.reports_ignored} reports (unused report IDs; expected)",
              f"dropped       {status.counters['reports_dropped'] if dropped is None else dropped}"
-             " (input lost: must stay 0)"]
+             " (input lost: must stay 0)",
+             f"rate limited  {st.rate_limited} reports since boot (over 1000/s from one device)"]
     for i, (kind, reports) in enumerate(st.slots):
         if kind == 0:
             continue
@@ -28,7 +29,7 @@ def _data(st: proto.Stats, status: proto.Status) -> dict:
     return {"window_ms": st.window_ms, "loops": st.loops, "busy_pct": st.busy_pct,
             "loop_period_us": round(st.loop_period_us, 1),
             "loop_max_us": st.loop_max_us, "kbq_max": st.kbq_max,
-            "reports_ignored": st.reports_ignored,
+            "reports_ignored": st.reports_ignored, "rate_limited": st.rate_limited,
             "reports_dropped": status.counters["reports_dropped"],
             "slots": [{"kind": proto.DEVICE_KINDS.get(k, k), "reports": r} for k, r in st.slots]}
 

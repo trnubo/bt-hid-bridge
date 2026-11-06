@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 
-PROTOCOL_VERSION = 9
+PROTOCOL_VERSION = 10
 FRAME_SIZE = 64
 HEADER_SIZE = 5
 PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE
@@ -21,6 +21,7 @@ CMD_REBOOT_BOOTSEL = 0x05
 CMD_GET_SETTINGS = 0x06
 CMD_SET_SETTING = 0x07
 CMD_GET_STATS = 0x08
+CMD_FACTORY_RESET = 0x09
 CMD_INJECT = 0x10
 CMD_SCAN_START = 0x20
 CMD_SCAN_STOP = 0x21
@@ -144,6 +145,10 @@ class Info:
     build_flags: int
     git: str
     board: str
+    btstack: tuple = (0, 0, 0)
+    cyw43: tuple = (0, 0, 0)
+    ctrl_hci_revision: int = 0   # controller firmware, 0 = unknown
+    ctrl_lmp_subversion: int = 0
 
     @property
     def flag_names(self) -> list:
@@ -151,10 +156,12 @@ class Info:
 
 
 def decode_info(p: bytes) -> Info:
-    if len(p) < 42:
+    if len(p) < 52:
         raise DecodeError("len", f"GET_INFO payload too short ({len(p)})")
     flags = struct.unpack_from("<H", p, 4)[0]
-    return Info(p[0], (p[1], p[2], p[3]), flags, _cstr(p[6:26]), _cstr(p[26:42]))
+    rev, lmp = struct.unpack_from("<HH", p, 48)
+    return Info(p[0], (p[1], p[2], p[3]), flags, _cstr(p[6:26]), _cstr(p[26:42]),
+                tuple(p[42:45]), tuple(p[45:48]), rev, lmp)
 
 
 STATUS_WORDS = ["uptime_s", "reports_in", "reports_out", "reports_dropped", "cfg_rx",
@@ -330,7 +337,17 @@ class DeviceEntry:
     slot: int | None = None
     battery: int | None = None      # percent, None = never reported
     battery_age_s: int | None = None  # seconds since it was reported
+    security: int = 0   # SEC_* (what the pairing achieved), 0 = unknown
+    key_size: int = 0   # bytes, 0 = unknown
+    mm: int = 0         # MM_* Magic Mouse multitouch state, | MM_REPORTS
     name: str = ""
+
+    @property
+    def weak(self) -> bool:
+        """Unauthenticated (Just Works) or legacy PIN (SECURITY.md SEC-16)."""
+        if not self.security & SEC_KNOWN:
+            return False
+        return bool(self.security & SEC_LEGACY) or not self.security & SEC_AUTHENTICATED
 
     @property
     def charging(self) -> bool:
@@ -369,6 +386,14 @@ DEVICE_CAPS = {0x04: "keyboard", 0x08: "media", 0x10: "mouse", 0x20: "apple-fn",
 DEVICE_CHARGING = 0x80
 BATTERY_UNKNOWN = 0xFF
 BATTERY_AGE_UNKNOWN = 0xFFFF
+# LIST_DEVICES security byte
+SEC_KNOWN = 0x01
+SEC_SC = 0x02
+SEC_AUTHENTICATED = 0x04
+SEC_LEGACY = 0x08
+# LIST_DEVICES Magic Mouse byte: state in the low nibble, bit 7 = multitouch reports seen
+MM_STATES = {0: "", 1: "enabling", 2: "on", 3: "refused", 4: "not sent", 5: "off (settings)"}
+MM_REPORTS = 0x80
 
 
 def decode_device_entry(p: bytes) -> DeviceEntry:
@@ -376,14 +401,15 @@ def decode_device_entry(p: bytes) -> DeviceEntry:
         raise DecodeError("len", "LIST_DEVICES response too short")
     if len(p) == 2:  # index past the end: just the total
         return DeviceEntry(p[0], p[1])
-    if len(p) < 17:
+    if len(p) < 20:
         raise DecodeError("len", "LIST_DEVICES entry too short")
     age = struct.unpack_from("<H", p, 15)[0]
     return DeviceEntry(p[0], p[1], bytes(p[2:8]), p[8], _u24(p, 9), p[12],
                        None if p[13] == 0xFF else p[13],
                        None if p[14] == BATTERY_UNKNOWN else p[14],
                        None if age == BATTERY_AGE_UNKNOWN else age,
-                       p[17:].decode("utf-8", "replace"))
+                       p[17], p[18], p[19],
+                       p[20:].decode("utf-8", "replace"))
 
 
 @dataclass
@@ -413,6 +439,7 @@ class Stats:
     kbq_max: int
     busy_pct: int
     slots: list  # [(kind, reports)]
+    rate_limited: int = 0  # reports dropped by the per-device rate limit, since boot
 
     @property
     def loop_period_us(self) -> float:
@@ -421,20 +448,21 @@ class Stats:
 
 
 def decode_stats(p: bytes) -> Stats:
-    if len(p) < 19:
+    if len(p) < 23:
         raise DecodeError("len", "GET_STATS payload too short")
     window, loops, loop_max, ignored = struct.unpack_from("<4I", p, 0)
     n = p[18]
-    if len(p) < 19 + 5 * n:
+    if len(p) < 23 + 5 * n:
         raise DecodeError("len", "GET_STATS slots truncated")
-    slots = [(p[19 + 5 * i], struct.unpack_from("<I", p, 20 + 5 * i)[0]) for i in range(n)]
-    return Stats(window, loops, loop_max, ignored, p[16], p[17], slots)
+    slots = [(p[23 + 5 * i], struct.unpack_from("<I", p, 24 + 5 * i)[0]) for i in range(n)]
+    return Stats(window, loops, loop_max, ignored, p[16], p[17], slots,
+                 struct.unpack_from("<I", p, 19)[0])
 
 
 PAIR_ALLOW_LEGACY = 0x01
 ATYPE_AS_SCANNED = 0xFF
-# PAIR, FORGET and REBOOT_BOOTSEL wait for a press of the bridge's button.
-PRESENCE_CMDS = (CMD_PAIR, CMD_FORGET, CMD_REBOOT_BOOTSEL)
+# PAIR, FORGET, REBOOT_BOOTSEL and FACTORY_RESET wait for a press of the bridge's button.
+PRESENCE_CMDS = (CMD_PAIR, CMD_FORGET, CMD_REBOOT_BOOTSEL, CMD_FACTORY_RESET)
 PRESENCE_WAIT_S = 13.0  # firmware timeout (10 s) plus a margin
 
 

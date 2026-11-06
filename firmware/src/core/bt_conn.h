@@ -22,6 +22,7 @@ typedef struct {
     uint8_t addr[6];
     uint8_t slot;          // hub device slot
     uint16_t con_handle;   // ACL / LE link
+    bool insecure;         // encryption went off (G22): reports dropped until it's gone
     bool lsto_pending;     // supervision timeout still to be written
     bool reports_have_id;  // input reports carry report ID 1 (boot heuristics)
     // Report protocol (M6): input decoded with the device's descriptor.
@@ -39,6 +40,8 @@ typedef struct {
     uint32_t mm_give_up_ms;    // control channel busy until then: skip it
     uint8_t mm_tries;
     bool mm_awaiting;          // sent, its handshake not back yet
+    uint8_t mm_state;          // PROTO_MM_* (LIST_DEVICES)
+    uint8_t mm_resends;        // enables sent again after the mouse ignored one
     hid_dev_t hid;
     uint8_t raw_logged;    // first input reports logged for diagnosis
     // Reconnect latency (M5): first radio contact (connection request or

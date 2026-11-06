@@ -70,6 +70,8 @@ bridge_test(test_button)
 bridge_test(test_battery)
 bridge_test(test_magic_mouse)
 bridge_test(test_presence)
+bridge_test(test_link_sec)
+bridge_test(test_auth_backoff)
 
 
 # Descriptor check: dump report descriptors, decode with hid-decode, diff

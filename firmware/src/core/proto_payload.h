@@ -9,7 +9,7 @@
 
 #define PROTO_INFO_GIT_LEN 20u
 #define PROTO_INFO_BOARD_LEN 16u
-#define PROTO_INFO_SIZE (6u + PROTO_INFO_GIT_LEN + PROTO_INFO_BOARD_LEN)
+#define PROTO_INFO_SIZE (6u + PROTO_INFO_GIT_LEN + PROTO_INFO_BOARD_LEN + 10u)
 
 // GET_INFO build_flags
 #define PROTO_BUILD_DEBUG (1u << 0)
@@ -21,6 +21,12 @@ typedef struct {
     uint16_t build_flags;
     const char *git;   // truncated to PROTO_INFO_GIT_LEN
     const char *board; // truncated to PROTO_INFO_BOARD_LEN
+    // Bluetooth stack versions (SECURITY.md SEC-39): BTstack, cyw43-driver,
+    // and the controller firmware (HCI revision, LMP subversion; 0 = unknown).
+    uint8_t btstack[3];
+    uint8_t cyw43[3];
+    uint16_t ctrl_hci_revision;
+    uint16_t ctrl_lmp_subversion;
 } proto_info_t;
 
 // GET_STATUS flags
@@ -59,8 +65,8 @@ typedef struct {
 #define PROTO_STATS_FLAG_RESET (1u << 0)
 // PAIR [addr][atype][flags]: bit 0 allows legacy PIN pairing for this device.
 #define PROTO_PAIR_ALLOW_LEGACY (1u << 0)
-#define PROTO_STATS_SLOTS_MAX 8u
-#define PROTO_STATS_HEADER 19u
+#define PROTO_STATS_SLOTS_MAX 7u
+#define PROTO_STATS_HEADER 23u
 #define PROTO_STATS_SLOT_SIZE 5u
 
 typedef struct {
@@ -71,6 +77,7 @@ typedef struct {
     uint8_t kbq_max;         // keyboard state queue high-water mark (since boot)
     uint8_t busy_pct;        // share of the window the loop was working, not sleeping
     uint8_t slots;           // entries in slot[] (BRIDGE_MAX_DEVICES)
+    uint32_t rate_limited;   // reports dropped by the per-device rate limit (since boot)
     struct {
         uint8_t kind;        // dev_kind_t, 0 = free
         uint32_t reports;    // accepted since the device connected

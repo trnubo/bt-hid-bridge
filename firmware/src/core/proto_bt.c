@@ -47,19 +47,21 @@ size_t proto_device_state_encode(const uint8_t addr[6], uint8_t state, uint8_t s
     return 9u;
 }
 
-size_t proto_device_entry_encode(uint8_t total, uint8_t index, const bond_t *b, uint8_t flags,
-                                 uint8_t slot, uint8_t battery, uint16_t battery_age_s,
-                                 uint8_t *out) {
+size_t proto_device_entry_encode(uint8_t total, uint8_t index, const bond_t *b,
+                                 const proto_device_info_t *info, uint8_t *out) {
     out[0] = total;
     out[1] = index;
     memcpy(out + 2, b->addr, PROTO_ADDR_LEN);
     out[8] = b->atype;
     put_u24(out + 9, b->cod);
-    out[12] = flags;
-    out[13] = slot;
-    out[14] = battery;
-    proto_put_u16(out + 15, battery_age_s);
-    return 17u + put_str(out + 17, b->name, BOND_NAME_MAX);
+    out[12] = info->flags;
+    out[13] = info->slot;
+    out[14] = info->battery;
+    proto_put_u16(out + 15, info->battery_age_s);
+    out[17] = info->security;
+    out[18] = info->key_size;
+    out[19] = info->mm;
+    return 20u + put_str(out + 20, b->name, BOND_NAME_MAX);
 }
 
 size_t proto_battery_encode(const uint8_t addr[6], uint8_t level, bool charging, uint8_t *out) {

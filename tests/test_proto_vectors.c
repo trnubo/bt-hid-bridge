@@ -66,7 +66,12 @@ static void test_decode_errors(void) {
 static void test_info(void) {
     for (size_t i = 0; i < TV_INFOS_COUNT; i++) {
         const tv_info_t *v = &tv_infos[i];
-        proto_info_t info = {v->fw[0], v->fw[1], v->fw[2], v->build_flags, v->git, v->board};
+        proto_info_t info = {.fw_major = v->fw[0], .fw_minor = v->fw[1], .fw_patch = v->fw[2],
+                             .build_flags = v->build_flags, .git = v->git, .board = v->board,
+                             .ctrl_hci_revision = v->ctrl_hci_revision,
+                             .ctrl_lmp_subversion = v->ctrl_lmp_subversion};
+        memcpy(info.btstack, v->btstack, 3);
+        memcpy(info.cyw43, v->cyw43, 3);
         uint8_t out[PROTO_PAYLOAD_MAX];
         TEST_ASSERT_EQUAL_size_t_MESSAGE(v->len, proto_info_encode(&info, out), v->name);
         TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
@@ -168,6 +173,7 @@ static void test_stats(void) {
             .kbq_max = v->kbq_max,
             .busy_pct = v->busy_pct,
             .slots = v->slots,
+            .rate_limited = v->rate_limited,
         };
         for (size_t k = 0; k < v->slots; k++) {
             st.slot[k].kind = v->kinds[k];
@@ -208,10 +214,11 @@ static void test_bt_events(void) {
         bond_t b = {.cod = v->cod, .atype = v->atype};
         memcpy(b.addr, v->addr, 6);
         strncpy(b.name, v->text, BOND_NAME_MAX);
+        proto_device_info_t info = {.flags = v->flags, .slot = v->slot, .battery = v->battery,
+                                    .battery_age_s = v->battery_age, .security = v->security,
+                                    .key_size = v->key_size, .mm = v->mm};
         TEST_ASSERT_EQUAL_size_t_MESSAGE(
-            v->len, proto_device_entry_encode(v->total, v->index, &b, v->flags, v->slot, v->battery,
-                                              v->battery_age, out),
-            v->name);
+            v->len, proto_device_entry_encode(v->total, v->index, &b, &info, out), v->name);
         TEST_ASSERT_EQUAL_HEX8_ARRAY_MESSAGE(v->payload, out, v->len, v->name);
     }
 }

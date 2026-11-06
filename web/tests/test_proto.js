@@ -36,7 +36,8 @@ function run(V) {
     const i = P.decodeInfo(bytes(v.payload));
     check(`info ${v.name}`, i.protocolVersion === P.PROTOCOL_VERSION && eq(i.fw, v.fw) &&
       i.buildFlags === v.build_flags && i.git === v.git.slice(0, 20) &&
-      i.board === v.board.slice(0, 16));
+      i.board === v.board.slice(0, 16) && eq(i.btstack, v.btstack) && eq(i.cyw43, v.cyw43) &&
+      i.ctrlHciRevision === v.ctrl_hci_revision && i.ctrlLmpSubversion === v.ctrl_lmp_subversion);
   }
   for (const v of V.status) {
     const s = P.decodeStatus(bytes(v.payload));
@@ -90,8 +91,12 @@ function run(V) {
       e.connected === Boolean(v.flags & 1) && e.slot === (v.slot === 255 ? null : v.slot) &&
       e.battery === (v.battery === 255 ? null : v.battery) &&
       e.batteryAgeS === (v.battery_age === 65535 ? null : v.battery_age) &&
-      e.charging === (e.battery !== null && Boolean(v.flags & 0x80)));
+      e.charging === (e.battery !== null && Boolean(v.flags & 0x80)) &&
+      e.security === v.security && e.keySize === v.key_size && e.mm === v.mm);
   }
+  check("weak pairing", P.pairingWeak(P.SEC.KNOWN | P.SEC.SC) &&
+    !P.pairingWeak(P.SEC.KNOWN | P.SEC.SC | P.SEC.AUTHENTICATED) &&
+    P.pairingWeak(P.SEC.KNOWN | P.SEC.AUTHENTICATED | P.SEC.LEGACY) && !P.pairingWeak(0));
   for (const v of V.battery) {
     const b = P.decodeBattery(bytes(v.payload));
     check(`battery ${v.name}`, hex(b.addr) === v.addr && b.level === v.level && b.charging === v.charging);
@@ -115,9 +120,9 @@ function run(V) {
     const s = P.decodeStats(bytes(v.payload));
     check(`stats ${v.name}`, eq([s.windowMs, s.loops, s.loopMaxUs, s.reportsIgnored, s.kbqMax, s.busyPct],
       [v.window_ms, v.loops, v.loop_max_us, v.reports_ignored, v.kbq_max, v.busy_pct]) &&
-      eq(s.slots, v.slot.map((x) => [x.kind, x.reports])));
+      eq(s.slots, v.slot.map((x) => [x.kind, x.reports])) && s.rateLimited === v.rate_limited);
   }
-  check("stats truncated", throwsKind(() => P.decodeStats(new Uint8Array(18)), "len"));
+  check("stats truncated", throwsKind(() => P.decodeStats(new Uint8Array(22)), "len"));
   // Kinds, addresses, log assembly (as test_proto.py).
   check("kinds", P.deviceKind(0, 0x002540) === "keyboard" && P.deviceKind(2, 0x3c1) === "keyboard" &&
     P.deviceKind(1, 0x3c2) === "mouse" && P.deviceKind(1, 0) === "hid" &&

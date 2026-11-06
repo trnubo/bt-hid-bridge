@@ -3,6 +3,7 @@
 // Everything the bridge sends is shown with textContent, never as HTML.
 import * as P from "./proto.js";
 import { Client, grantedDevice, hidSupported, requestDevice } from "./client.js";
+import { busLabel, deviceRow, el } from "./devices.js";
 
 const $ = (id) => document.getElementById(id);
 const LOG_MAX_LINES = 3000;
@@ -17,17 +18,6 @@ const scanResults = new Map(); // address hex -> result
 let pairTarget = null; // address hex being paired from this page
 
 // --- small DOM helpers ----------------------------------------------------------
-
-function el(tag, props = {}, ...children) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === "class") e.className = v;
-    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
-    else e[k] = v;
-  }
-  for (const c of children) e.append(c);
-  return e;
-}
 
 function show(id, on) {
   $(id).hidden = !on;
@@ -57,7 +47,7 @@ async function act(fn) {
 }
 
 const PRESENCE_ACTIONS = { [P.CMD.PAIR]: "pairing", [P.CMD.FORGET]: "forgetting",
-  [P.CMD.REBOOT_BOOTSEL]: "the bootloader restart" };
+  [P.CMD.REBOOT_BOOTSEL]: "the bootloader restart", [P.CMD.FACTORY_RESET]: "the factory reset" };
 
 function onPresence(r) {
   $("presence").textContent = `Press the BOOTSEL button on the bridge to confirm ${PRESENCE_ACTIONS[r.cmd] || "this"} (within ${r.timeoutS} s). The bridge's LED double-flashes while it waits.`;
@@ -66,26 +56,6 @@ function onPresence(r) {
 
 function fillKv(dl, rows) {
   dl.replaceChildren(...rows.flatMap(([k, v]) => [el("dt", { textContent: k }), el("dd", { textContent: v })]));
-}
-
-const busLabel = (atype) => (P.isLe(atype) ? "BLE" : "Classic");
-
-function ago(s) {
-  if (s < 120) return `${s} s`;
-  if (s < 7200) return `${Math.floor(s / 60)} min`;
-  return `${Math.floor(s / 3600)} h`;
-}
-
-// Battery cell: level, charging / low badge, and how old if not fresh.
-function batteryCell(d) {
-  if (d.battery === null) return el("td", { class: "sub", textContent: d.connected ? "unknown" : "" });
-  const td = el("td", {}, el("span", { textContent: `${d.battery}%` }));
-  if (d.charging) td.append(" ", el("span", { class: "badge ok", textContent: "charging" }));
-  else if (d.battery <= P.BATTERY_LOW) td.append(" ", el("span", { class: "badge low", textContent: "low" }));
-  if (d.batteryAgeS !== null && (!d.connected || d.batteryAgeS >= 600)) {
-    td.append(el("div", { class: "sub", textContent: `reported ${ago(d.batteryAgeS)} ago` }));
-  }
-  return td;
 }
 
 function duration(s) {
@@ -153,12 +123,17 @@ async function autoConnect() {
 
 // --- info and status ------------------------------------------------------------
 
+const hex4 = (n) => n.toString(16).padStart(4, "0");
+
 async function refreshInfo() {
   const i = await client.getInfo();
   fillKv($("info"), [
     ["Firmware", `${i.fw.join(".")} (${i.git})`],
     ["Board", i.board],
     ["Protocol", `${i.protocolVersion}${i.flagNames.length ? ", " + i.flagNames.join(", ") : ""}`],
+    ["Bluetooth stack", `BTstack ${i.btstack.join(".")}, cyw43 ${i.cyw43.join(".")}, controller ` +
+      (i.ctrlHciRevision || i.ctrlLmpSubversion
+        ? `rev 0x${hex4(i.ctrlHciRevision)} lmp 0x${hex4(i.ctrlLmpSubversion)}` : "unknown")],
   ]);
   const warn = $("proto-warn");
   warn.hidden = i.protocolVersion === P.PROTOCOL_VERSION;
@@ -194,23 +169,7 @@ async function refreshStatus() {
 async function refreshDevices() {
   if (!client) return;
   const list = await client.listDevices();
-  const rows = list.map((d) => {
-    const addr = P.formatAddr(d.addr);
-    const state = d.connected ? el("span", { class: "state-on", textContent: "connected" })
-      : el("span", { textContent: "not connected" });
-    const detail = d.connected
-      ? el("div", { class: "sub", textContent: `${d.protocol} protocol${d.caps.length ? ": " + d.caps.join(", ") : ""}` })
-      : "";
-    const forget = el("button", { class: "small", textContent: "Forget",
-      onclick: () => forgetOne(d) });
-    return el("tr", {},
-      el("td", { textContent: d.name || "(no name)" }),
-      el("td", { textContent: `${busLabel(d.atype)} ${d.kind}` }),
-      el("td", {}, state, detail),
-      batteryCell(d),
-      el("td", { class: "addr", textContent: addr }),
-      el("td", {}, forget));
-  });
+  const rows = list.map((d) => deviceRow(d, forgetOne));
   $("devices").replaceChildren(...rows);
   const low = list.filter((d) => d.battery !== null && d.battery <= P.BATTERY_LOW && !d.charging);
   show("low-battery", low.length > 0);
@@ -465,6 +424,12 @@ async function reboot(bootsel) {
   await act(() => client.reboot(bootsel));
 }
 
+async function factoryReset() {
+  if (!confirm("Factory reset? Every paired device is forgotten and every setting goes back " +
+    "to its default. The bridge then restarts.")) return;
+  await act(() => client.factoryReset());
+}
+
 // --- start ----------------------------------------------------------------------
 
 function init() {
@@ -482,6 +447,7 @@ function init() {
   $("forget-all").addEventListener("click", forgetAll);
   $("reboot").addEventListener("click", () => reboot(false));
   $("bootsel").addEventListener("click", () => reboot(true));
+  $("factory-reset").addEventListener("click", factoryReset);
   $("log-on").addEventListener("change", toggleLog);
   $("log-filter").addEventListener("change", renderLog);
   $("log-save").addEventListener("click", saveLog);

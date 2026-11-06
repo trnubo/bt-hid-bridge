@@ -406,6 +406,7 @@ SECURITY.md was written after M9; docs/investigations/security-audit.md checks t
 - Per-address backoff after failed authentication (G12); per-device report rate limit (G14).
 - BTstack and cyw43 versions in GET_INFO (G17); factory reset behind presence (G18); passive scanning outside pairing (G20); CI check that unused BTstack parts aren't linked (G21).
 - Also (from the M10 session, not security): show a Magic Mouse's multitouch state in `bridgectl devices` and the page (once it failed to scroll after a bridge restart, unlogged; docs/hw-tests/M10.md).
+- **Acceptance:** CI green, including the check for unused Bluetooth profiles; `bridgectl devices` and the page show each bond's pairing method, Secure Connections, key size and a weak label, and a Magic Mouse's multitouch state; `info` shows the stack versions; factory reset waits for the button and leaves no bonds and default settings; the four test devices still pair and reconnect, and repeated refused pairings from the laptop are backed off (human, docs/hw-tests/M11.md). Rate limiting, encryption-off and SC downgrade handling are tested in core/ only: no device on hand can trigger them.
 - Deferred options (decided 2026-11-05): strict security mode (G11), post-pairing quarantine with a confirmation code (G16), bond encryption at rest (SECURITY.md §12 Tier 1: accepted, not now); requesting MITM protection (G8, decided 2026-11-06: deferred, and questionable, since no device on hand can use it).
 
 ## 10. Embedded coding rules

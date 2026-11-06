@@ -17,6 +17,9 @@
 
 // Retry interval while the host stays suspended after a wakeup request.
 #define HUB_WAKEUP_RETRY_MS 1000u
+// Reports per second accepted from one Bluetooth device (SECURITY.md SEC-30).
+#define HUB_RATE_MAX 1000u
+
 // Keyboard states waiting for the host (see hub_t.kbq).
 #define HUB_KB_QUEUE 8u
 
@@ -34,6 +37,7 @@ typedef struct {
     // Device reports we don't use (other report IDs, malformed). Expected
     // with some devices; not a loss.
     uint32_t reports_ignored;
+    uint32_t rate_limited;       // reports over a device's rate limit (HUB_RATE_MAX), dropped
     uint32_t wakeups;            // remote wakeup requests
     uint32_t boot_protocol_sets; // SET_PROTOCOL(boot) on interface 0 (BIOS diagnostics)
     uint8_t kbq_max;             // keyboard queue high-water mark

@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "core/log.h"
+
 void hub_init(hub_t *h, const settings_t *settings, const hub_io_t *io) {
     memset(h, 0, sizeof *h);
     devices_init(&h->devices);
@@ -59,12 +61,33 @@ static void maybe_wakeup(hub_t *h, uint32_t now_ms) {
     if (h->io.remote_wakeup != NULL) h->io.remote_wakeup();
 }
 
-static device_t *accept(hub_t *h, uint8_t id) {
+// A misbehaving Bluetooth device can't flood the host or starve the others
+// (SECURITY.md SEC-30): at most HUB_RATE_MAX reports per second each.
+static bool over_rate(hub_t *h, device_t *d, uint32_t now_ms) {
+    if (d->kind == DEV_KIND_VIRTUAL) return false; // INJECT benchmarks
+    if (now_ms - d->rate_window_ms >= 1000u) {
+        d->rate_window_ms = now_ms;
+        d->rate_count = 0;
+    }
+    if (d->rate_count < HUB_RATE_MAX) {
+        d->rate_count++;
+        return false;
+    }
+    if (d->rate_count == HUB_RATE_MAX) { // first excess this second
+        d->rate_count++;
+        LOG_WARN("hub: slot %u over %u reports/s, dropping", (unsigned)(d - h->devices.dev), HUB_RATE_MAX);
+    }
+    h->counters.rate_limited++;
+    return true;
+}
+
+static device_t *accept(hub_t *h, uint8_t id, uint32_t now_ms) {
     device_t *d = devices_get(&h->devices, id);
     if (d == NULL) {
         h->counters.reports_dropped++;
         return NULL;
     }
+    if (over_rate(h, d, now_ms)) return NULL;
     h->counters.reports_in++;
     d->reports++;
     return d;
@@ -121,7 +144,7 @@ static void apply_mouse(hub_t *h, device_t *d, uint8_t buttons, int16_t dx, int1
 
 bool hub_keyboard(hub_t *h, uint8_t id, uint8_t mods, const uint8_t *keys, size_t n,
                   uint32_t now_ms) {
-    device_t *d = accept(h, id);
+    device_t *d = accept(h, id, now_ms);
     if (d == NULL) return false;
     apply_keyboard(h, d, mods, keys, n, now_ms);
     remerge(h);
@@ -129,7 +152,7 @@ bool hub_keyboard(hub_t *h, uint8_t id, uint8_t mods, const uint8_t *keys, size_
 }
 
 bool hub_consumer(hub_t *h, uint8_t id, uint16_t usage, uint32_t now_ms) {
-    device_t *d = accept(h, id);
+    device_t *d = accept(h, id, now_ms);
     if (d == NULL) return false;
     apply_consumer(h, d, usage, now_ms);
     remerge(h);
@@ -138,7 +161,7 @@ bool hub_consumer(hub_t *h, uint8_t id, uint16_t usage, uint32_t now_ms) {
 
 bool hub_mouse(hub_t *h, uint8_t id, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel,
                int8_t pan, uint32_t now_ms) {
-    device_t *d = accept(h, id);
+    device_t *d = accept(h, id, now_ms);
     if (d == NULL) return false;
     apply_mouse(h, d, buttons, dx, dy, wheel, pan, now_ms);
     remerge(h);
@@ -146,7 +169,7 @@ bool hub_mouse(hub_t *h, uint8_t id, uint8_t buttons, int16_t dx, int16_t dy, in
 }
 
 bool hub_input(hub_t *h, uint8_t id, const hub_input_t *in, uint32_t now_ms) {
-    device_t *d = accept(h, id);
+    device_t *d = accept(h, id, now_ms);
     if (d == NULL) return false;
     if (in->parts & HUB_IN_KEYBOARD) apply_keyboard(h, d, in->mods, in->keys, in->n_keys, now_ms);
     if (in->parts & HUB_IN_CONSUMER) apply_consumer(h, d, in->consumer, now_ms);

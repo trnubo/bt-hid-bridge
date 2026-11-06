@@ -90,6 +90,12 @@ static proto_st_t dispatch(const cmd_env_t *env, const proto_frame_t *req,
         if (req->len != 0u) return PROTO_ST_BAD_LENGTH;
         env->request_reboot(req->cmd == PROTO_CMD_REBOOT_BOOTSEL);
         return PROTO_ST_OK;
+    case PROTO_CMD_FACTORY_RESET:
+        if (req->len != 0u) return PROTO_ST_BAD_LENGTH;
+        if (env->factory_reset == NULL) return PROTO_ST_UNSUPPORTED;
+        env->factory_reset();
+        env->request_reboot(false);
+        return PROTO_ST_OK;
     case PROTO_CMD_GET_SETTINGS:
         if (req->len != 0u) return PROTO_ST_BAD_LENGTH;
         resp->len = (uint8_t)settings_encode_all(env->settings, resp->payload,

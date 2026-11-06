@@ -71,7 +71,7 @@ class FakeBridge:
     def _reply(self, req):
         if req.cmd == proto.CMD_GET_INFO:
             return (bytes([2, 0, 2, 0]) + (3).to_bytes(2, "little") + bytes(20) +
-                    b"pico2_w".ljust(16, b"\0"))
+                    b"pico2_w".ljust(16, b"\0") + bytes(10))
         if req.cmd == proto.CMD_GET_STATUS:
             words = [0] * 12
             words[3] = self.dropped

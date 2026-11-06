@@ -35,6 +35,10 @@ static void test_which_commands(void) {
     TEST_ASSERT_TRUE(presence_needed(&r));
     r = req(PROTO_CMD_REBOOT_BOOTSEL, 1, 0);
     TEST_ASSERT_TRUE(presence_needed(&r));
+    r = req(PROTO_CMD_FACTORY_RESET, 1, 0);
+    TEST_ASSERT_TRUE(presence_needed(&r));
+    r = req(PROTO_CMD_FACTORY_RESET, 1, 1); // malformed
+    TEST_ASSERT_FALSE(presence_needed(&r));
     r = req(PROTO_CMD_REBOOT, 1, 0); // a normal restart is harmless
     TEST_ASSERT_FALSE(presence_needed(&r));
     r = req(PROTO_CMD_SET_SETTING, 1, 3);

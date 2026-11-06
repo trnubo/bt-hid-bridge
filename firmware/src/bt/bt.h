@@ -31,6 +31,10 @@ bt_state_t bt_state(void);
 // Logs the controller's address (also logged at start-up, usually before a
 // host is reading the log).
 void bt_log_identity(void);
+// BTstack and cyw43-driver versions (major, minor, patch) and the
+// controller's HCI revision and LMP subversion (0 until read at start-up).
+void bt_versions(uint8_t btstack[3], uint8_t cyw43[3], uint16_t *hci_revision,
+                 uint16_t *lmp_subversion);
 uint8_t bt_pairing_state(void);
 
 // BOOTSEL button controls (M7): pair the first HID device found in pairing

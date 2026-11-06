@@ -170,13 +170,6 @@ static void on_remote_name(const uint8_t *packet, uint16_t size) {
     LOG_INFO("bonds: %s is \"%s\"", bd_addr_to_str(addr), bonds_find(&bt_ctx.bonds, addr)->name);
 }
 
-void bt_log_identity(void) {
-    if (bt_ctx.state != BT_STATE_WORKING) return;
-    bd_addr_t addr;
-    gap_local_bd_addr(addr);
-    LOG_INFO("bt working, addr %s", bd_addr_to_str(addr));
-}
-
 static void on_state(const uint8_t *packet) {
     uint8_t state = btstack_event_state_get_state(packet);
     if (state == HCI_STATE_WORKING) {
@@ -192,11 +185,12 @@ static void on_state(const uint8_t *packet) {
 
 static void hci_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
     (void)channel;
-    (void)size;
     if (packet_type != HCI_EVENT_PACKET) return;
     bt_le_hci_event(packet);
     switch (hci_event_packet_get_type(packet)) {
     case BTSTACK_EVENT_STATE: on_state(packet); break;
+    case HCI_EVENT_COMMAND_COMPLETE: bt_info_on_command_complete(packet, size); break;
+    case HCI_EVENT_DISCONNECTION_COMPLETE: bt_info_on_disconnect(packet); break;
     case GAP_EVENT_INQUIRY_RESULT: on_inquiry_result(packet); break;
     case HCI_EVENT_PIN_CODE_REQUEST: bt_security_on_pin_request(packet); break;
     case HCI_EVENT_IO_CAPABILITY_REQUEST: bt_security_on_io_cap_request(packet); break;
@@ -208,6 +202,10 @@ static void hci_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
         break;
     }
     case HCI_EVENT_USER_PASSKEY_NOTIFICATION: bt_security_on_passkey(packet); break;
+    case HCI_EVENT_CONNECTION_COMPLETE: bt_security_on_connection_complete(packet); break;
+    case HCI_EVENT_AUTHENTICATION_COMPLETE_EVENT: bt_security_on_auth_complete(packet); break;
+    case HCI_EVENT_ENCRYPTION_CHANGE:
+    case HCI_EVENT_ENCRYPTION_CHANGE_V2: bt_security_on_encryption_change(packet); break;
     case HCI_EVENT_ROLE_CHANGE:
         if (hci_event_role_change_get_status(packet) == 0) {
             bd_addr_t addr;

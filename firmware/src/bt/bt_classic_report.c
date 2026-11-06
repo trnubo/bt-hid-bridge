@@ -10,6 +10,7 @@
 #include "core/hid_dev.h"
 #include "core/log.h"
 #include "core/magic_mouse.h"
+#include "core/proto_bt.h"
 
 // BTstack keeps a pointer to an outgoing report until the channel can send.
 #define LED_REPORT_MAX 8u
@@ -55,6 +56,7 @@ void classic_on_get_report(const uint8_t *packet) {
 #define MM_RETRY_MS 500u         // Linux retries a refused enable once, 500 ms later
 #define MM_TRIES 2u
 #define MM_BUSY_GIVE_UP_MS 3000u
+#define MM_RESENDS 3u // enables sent again after the mouse accepted one but ignored it
 
 static void mm_schedule(bt_conn_t *c, uint32_t delay_ms) {
     c->mm_enable_ms = bt_now_ms() + delay_ms;
@@ -69,17 +71,41 @@ static void mm_start(bt_conn_t *c) {
     const settings_t *s = bt_ctx.settings;
     if (s->magic_mouse_scroll == 0u && s->magic_mouse_middle == 0u) {
         LOG_INFO("hid: slot %u Magic Mouse 2: scrolling and middle click off", c->slot);
+        c->mm_state = PROTO_MM_OFF;
         return;
     }
+    c->mm_state = PROTO_MM_ENABLING;
     c->hid.mm.active = true;
     mm_schedule(c, MM_ENABLE_DELAY_MS);
 }
 
+// Accepted, but the mouse kept sending plain reports: enable again.
+static void mm_check_ignored(bt_conn_t *c) {
+    if (c->mm_state != PROTO_MM_ON || !mm_enable_ignored(&c->hid.mm)) return;
+    if (c->mm_resends >= MM_RESENDS) {
+        if (c->mm_resends == MM_RESENDS) { // once
+            c->mm_resends++;
+            LOG_WARN("hid: slot %u Magic Mouse ignored multitouch %u times: point and click only",
+                     c->slot, MM_RESENDS + 1u);
+        }
+        return;
+    }
+    c->mm_resends++;
+    LOG_WARN("hid: slot %u Magic Mouse accepted multitouch but stayed plain; enabling again (%u)",
+             c->slot, c->mm_resends);
+    mm_enable_accepted(&c->hid.mm);
+    c->mm_tries = 0;
+    c->mm_state = PROTO_MM_ENABLING;
+    mm_schedule(c, 0);
+}
+
 void classic_mm_task(bt_conn_t *c, uint32_t now_ms) {
+    mm_check_ignored(c);
     if (c->mm_enable_ms == 0u || (int32_t)(now_ms - c->mm_enable_ms) < 0) return;
     if ((int32_t)(now_ms - c->mm_give_up_ms) > 0) {
         c->mm_enable_ms = 0;
         c->hid.mm.active = false;
+        c->mm_state = PROTO_MM_NOT_SENT;
         LOG_WARN("hid: slot %u multitouch enable not sent (channel busy)", c->slot);
         return;
     }
@@ -95,6 +121,8 @@ void classic_mm_task(bt_conn_t *c, uint32_t now_ms) {
 void classic_on_mm_enable(bt_conn_t *c, uint8_t handshake) {
     c->mm_awaiting = false;
     if (handshake == HID_HANDSHAKE_PARAM_TYPE_SUCCESSFUL) {
+        c->mm_state = PROTO_MM_ON;
+        mm_enable_accepted(&c->hid.mm);
         LOG_INFO("hid: slot %u Magic Mouse 2 multitouch on (scroll %u, middle %u)", c->slot,
                  bt_ctx.settings->magic_mouse_scroll, bt_ctx.settings->magic_mouse_middle);
     } else if (c->mm_tries < MM_TRIES) {
@@ -102,6 +130,7 @@ void classic_on_mm_enable(bt_conn_t *c, uint8_t handshake) {
         mm_schedule(c, MM_RETRY_MS);
     } else {
         c->hid.mm.active = false;
+        c->mm_state = PROTO_MM_REFUSED;
         LOG_INFO("hid: slot %u multitouch refused (0x%02x): point and click only", c->slot, handshake);
     }
 }

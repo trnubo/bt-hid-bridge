@@ -92,10 +92,12 @@ static uint8_t buttons(const mm_t *m, uint8_t raw, const mm_record_t *recs, size
 bool mm_report(mm_t *m, const uint8_t *body, size_t len, uint8_t speed, bool middle,
                mm_out_t *out) {
     size_t n = 0;
+    if (len == MM_PLAIN_LEN && m->plain < UINT8_MAX) m->plain++;
     if (len != MM_PLAIN_LEN) {
         if (len < MM_HEADER_LEN || (len - MM_HEADER_LEN) % MM_TOUCH_LEN != 0u) return false;
         n = (len - MM_HEADER_LEN) / MM_TOUCH_LEN;
         if (n > MM_TOUCHES_MAX) return false;
+        m->mt_seen = true;
     }
     if (speed > MM_SPEED_MAX) speed = MM_SPEED_MAX;
     int step = speed == 0u ? 0 : (64 - (int)speed) * MM_ACCEL;
@@ -117,4 +119,12 @@ bool mm_report(mm_t *m, const uint8_t *body, size_t len, uint8_t speed, bool mid
     out->wheel = clamp8(wheel);
     out->pan = clamp8(pan);
     return true;
+}
+
+void mm_enable_accepted(mm_t *m) {
+    m->plain = 0;
+}
+
+bool mm_enable_ignored(const mm_t *m) {
+    return m->active && !m->mt_seen && m->plain >= MM_PLAIN_LIMIT;
 }

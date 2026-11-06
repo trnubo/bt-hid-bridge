@@ -82,6 +82,21 @@ in radio range or on the host can type on the host or read keystrokes;
 - Scheduled: P1 gaps plus G13 and G15 in M10; the other P2 and P3 items in
   M11 (SPEC §9).
 
+## What M11 did (2026-11-06)
+
+| # | Outcome |
+| --- | --- |
+| G9 | LIST_DEVICES carries a security byte (Secure Connections, authenticated, legacy) and the key size, read from BTstack's key stores (Classic link key type, LE key flags), so existing bonds show it too. `bridgectl devices` and the page label weak pairings. **Pairing time is not recorded:** the bridge has no clock |
+| G10 | Already done by BTstack: in Release builds (no `ENABLE_TESTING_SUPPORT`) it disconnects a Classic link whose bond came from Secure Connections but which encrypts with E0. The bridge now also logs it as a possible attack and counts it towards the backoff. LE: re-encryption always uses the stored key and fresh pairing needs a window (M10), so there is nothing to downgrade |
+| G12 | core/auth_backoff.c: per address 2 s doubling to 5 min; ten failures in a minute from any addresses make the bridge drop every new connection for the rest of that minute. Counted: failed authentication, refused pairing (Classic and LE), failed LE re-encryption, encryption switched off, SC downgrade. Failures within 1 s are one attempt. Enforced at ACL / LE connection complete (disconnect at once); the pairing target is exempt |
+| G14 | 1000 reports per second per Bluetooth device (hub.c), excess dropped and counted (GET_STATS `rate_limited`), logged once per second it happens. INJECT devices aren't limited (benchmarks) |
+| G17 | GET_INFO has the BTstack, cyw43-driver and controller firmware versions |
+| G18 | FACTORY_RESET command (bonds and settings), behind presence; `bridgectl factory-reset`, a button on the page |
+| G19 | Skipped, as recommended |
+| G20 | Already met: outside a pairing scan, LE reconnects use the controller's connect-from-accept-list, which never sends scan requests; active scanning only runs during a pairing scan (names come in scan responses) |
+| G21 | CI fails if the Release image links RFCOMM, SPP, BNEP/PAN, AVDTP/A2DP/AVRCP, HFP/HSP, OBEX/GOEP/PBAP/MAP, SCO or mesh symbols. The ATT server that remains is the mandatory GAP/GATT one |
+| G22 | A Classic Encryption Change reporting encryption off marks the connection insecure (its reports are dropped) and disconnects it (core/link_sec.c decides) |
+
 ## Bond keys at rest (§12)
 
 **Decision (2026-11-05):** Tier 1 (encrypt the TLV store with a key in OTP)

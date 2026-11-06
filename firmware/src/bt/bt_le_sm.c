@@ -7,6 +7,7 @@
 
 #include "bt/bt_le_internal.h"
 #include "btstack.h"
+#include "core/link_sec.h"
 #include "core/log.h"
 #include "core/proto_bt.h"
 
@@ -25,8 +26,7 @@ static void set_identity(le_link_t *l, uint8_t btstack_type, const bd_addr_t id)
 static bool may_pair(hci_con_handle_t handle) {
     const le_link_t *l = le_link_by_handle(handle);
     if (l != NULL && pairing_may_pair(&bt_ctx.pairing, l->conn_addr)) return true;
-    LOG_WARN("le: pairing refused for %s (no pairing window for it)",
-             l != NULL ? bd_addr_to_str(l->conn_addr) : "?");
+    if (l != NULL) bt_security_auth_failed(l->conn_addr, "le: pairing refused (no pairing window) for");
     sm_bonding_decline(handle);
     return false;
 }
@@ -50,6 +50,7 @@ static void on_pairing_complete(const uint8_t *packet) {
         LOG_WARN("le: pairing %s failed 0x%02x reason %u", bd_addr_to_str(l->conn_addr), st,
                  sm_event_pairing_complete_get_reason(packet));
         le_fail_pairing(l->conn_addr, st);
+        bt_security_auth_failed(l->conn_addr, "le: pairing failed for");
         gap_disconnect(l->handle);
         return;
     }
@@ -58,6 +59,7 @@ static void on_pairing_complete(const uint8_t *packet) {
         gap_disconnect(l->handle);
         return;
     }
+    bt_security_auth_ok(l->conn_addr);
     l->new_pairing = true;
     le_start_hids(l);
 }
@@ -69,9 +71,11 @@ static void on_reencryption_complete(const uint8_t *packet) {
     if (st != ERROR_CODE_SUCCESS) {
         // Typically the keyboard lost its bond: forget it and pair again.
         LOG_WARN("le: re-encryption with %s failed 0x%02x", bd_addr_to_str(l->id_addr), st);
+        bt_security_auth_failed(l->conn_addr, "le: re-encryption failed for");
         gap_disconnect(l->handle);
         return;
     }
+    bt_security_auth_ok(l->conn_addr);
     le_start_hids(l);
 }
 
@@ -123,4 +127,23 @@ void le_sm_init(void) {
     sm_set_encryption_key_size_range(KEY_SIZE_MIN, KEY_SIZE_MIN);
     s_sm_cb.callback = sm_handler;
     sm_add_event_handler(&s_sm_cb);
+}
+
+uint8_t bt_le_bond_security(const uint8_t addr[6], uint8_t *key_size) {
+    *key_size = 0;
+    for (int i = 0; i < le_device_db_max_count(); i++) {
+        int type = BD_ADDR_TYPE_UNKNOWN;
+        bd_addr_t a;
+        sm_key_t irk;
+        le_device_db_info(i, &type, a, irk);
+        if (type == BD_ADDR_TYPE_UNKNOWN || memcmp(a, addr, 6) != 0) continue;
+        int size = 0;
+        int authenticated = 0;
+        int authorized = 0;
+        int sc = 0;
+        le_device_db_encryption_get(i, NULL, NULL, NULL, &size, &authenticated, &authorized, &sc);
+        *key_size = (uint8_t)size;
+        return link_sec_from_le(authenticated != 0, sc != 0);
+    }
+    return 0;
 }

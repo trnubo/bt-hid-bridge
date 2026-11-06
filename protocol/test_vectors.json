@@ -1,5 +1,5 @@
 {
- "protocol_version": 9,
+ "protocol_version": 10,
  "frames": [
   {
    "name": "get_info request",
@@ -94,7 +94,19 @@
    "build_flags": 4,
    "git": "6d8b6950ec86",
    "board": "pico2_w",
-   "payload": "09000100040036643862363935306563383600000000000000007069636f325f77000000000000000000"
+   "payload": "0a000100040036643862363935306563383600000000000000007069636f325f7700000000000000000001060201010034125722",
+   "btstack": [
+    1,
+    6,
+    2
+   ],
+   "cyw43": [
+    1,
+    1,
+    0
+   ],
+   "ctrl_hci_revision": 4660,
+   "ctrl_lmp_subversion": 8791
   },
   {
    "name": "debug dirty",
@@ -106,7 +118,19 @@
    "build_flags": 7,
    "git": "6d8b6950ec86-dirty",
    "board": "pico2_w",
-   "payload": "0901020307003664386236393530656338362d646972747900007069636f325f77000000000000000000"
+   "payload": "0a01020307003664386236393530656338362d646972747900007069636f325f7700000000000000000001060201010000000000",
+   "btstack": [
+    1,
+    6,
+    2
+   ],
+   "cyw43": [
+    1,
+    1,
+    0
+   ],
+   "ctrl_hci_revision": 0,
+   "ctrl_lmp_subversion": 0
   },
   {
    "name": "truncated strings",
@@ -118,7 +142,19 @@
    "build_flags": 0,
    "git": "0123456789abcdef0123456789",
    "board": "a-very-long-board-name",
-   "payload": "0900000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172"
+   "payload": "0a00000100003031323334353637383961626364656630313233612d766572792d6c6f6e672d626f6172090807060504ffff0100",
+   "btstack": [
+    9,
+    8,
+    7
+   ],
+   "cyw43": [
+    6,
+    5,
+    4
+   ],
+   "ctrl_hci_revision": 65535,
+   "ctrl_lmp_subversion": 1
   }
  ],
  "status": [
@@ -197,8 +233,9 @@
      "reports": 4294967295
     }
    ],
-   "payload": "60ea0000c0c62d003a0700000c00000002250402dc05000003d4030000000000000001ffffffff",
-   "busy_pct": 37
+   "payload": "60ea0000c0c62d003a0700000c0000000225040700000002dc05000003d4030000000000000001ffffffff",
+   "busy_pct": 37,
+   "rate_limited": 7
   },
   {
    "name": "no slots",
@@ -208,8 +245,9 @@
    "reports_ignored": 0,
    "kbq_max": 0,
    "slot": [],
-   "payload": "00000000000000000000000000000000000000",
-   "busy_pct": 0
+   "payload": "0000000000000000000000000000000000000000000000",
+   "busy_pct": 0,
+   "rate_limited": 0
   }
  ],
  "settings": [
@@ -593,11 +631,14 @@
    "cod": 9536,
    "slot": 1,
    "text": "Keychron K2",
-   "payload": "0200dc2c26a1b2c30040250001013378004b65796368726f6e204b32",
+   "payload": "0200dc2c26a1b2c30040250001013378000310004b65796368726f6e204b32",
    "atype": 0,
    "flags": 1,
    "battery": 51,
-   "battery_age": 120
+   "battery_age": 120,
+   "security": 3,
+   "key_size": 16,
+   "mm": 0
   },
   {
    "name": "offline no name",
@@ -607,11 +648,14 @@
    "cod": 0,
    "slot": 255,
    "text": "",
-   "payload": "02010011223344550000000000ffffffff",
+   "payload": "02010011223344550000000000ffffffff000000",
    "atype": 0,
    "flags": 0,
    "battery": 255,
-   "battery_age": 65535
+   "battery_age": 65535,
+   "security": 0,
+   "key_size": 0,
+   "mm": 0
   },
   {
    "name": "LE keyboard connected",
@@ -622,10 +666,13 @@
    "cod": 961,
    "slot": 0,
    "text": "MX Keys",
-   "payload": "0302f1e2d3c4b5a602c103000100ffffff4d58204b657973",
+   "payload": "0302f1e2d3c4b5a602c103000100ffffff0510004d58204b657973",
    "flags": 1,
    "battery": 255,
-   "battery_age": 65535
+   "battery_age": 65535,
+   "security": 5,
+   "key_size": 16,
+   "mm": 0
   },
   {
    "name": "report protocol keyboard",
@@ -637,9 +684,29 @@
    "flags": 239,
    "slot": 0,
    "text": "Magic Keyboard",
-   "payload": "030170f0870326d000402500ef005703004d61676963204b6579626f617264",
+   "payload": "030170f0870326d000402500ef005703000110824d61676963204b6579626f617264",
    "battery": 87,
-   "battery_age": 3
+   "battery_age": 3,
+   "security": 1,
+   "key_size": 16,
+   "mm": 130
+  },
+  {
+   "name": "legacy PIN keyboard, magic mouse refused",
+   "total": 1,
+   "index": 0,
+   "addr": "484baaeb5780",
+   "atype": 0,
+   "cod": 9600,
+   "flags": 1,
+   "slot": 2,
+   "battery": 98,
+   "battery_age": 0,
+   "security": 9,
+   "key_size": 16,
+   "mm": 3,
+   "text": "Mouse",
+   "payload": "0100484baaeb57800080250001026200000910034d6f757365"
   }
  ],
  "bt_requests": [
@@ -717,6 +784,12 @@
    "cmd": 5,
    "timeout_s": 10,
    "payload": "050a"
+  },
+  {
+   "name": "factory reset, 10 s",
+   "cmd": 9,
+   "timeout_s": 10,
+   "payload": "090a"
   }
  ]
 }

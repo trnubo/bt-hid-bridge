@@ -38,6 +38,8 @@ typedef struct {
     uint8_t mouse_buttons_suppressed; // pressed while suspended, until released
     uint8_t leds;     // lock-key LED state last pushed to the device
     uint32_t reports; // reports accepted since it connected (GET_STATS)
+    uint32_t rate_window_ms; // rate limit (hub.c): this second's start and count
+    uint32_t rate_count;
 } device_t;
 
 typedef struct {

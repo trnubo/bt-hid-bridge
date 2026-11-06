@@ -86,6 +86,9 @@ class Client:
     def reboot(self, bootsel: bool = False) -> None:
         self.request(proto.CMD_REBOOT_BOOTSEL if bootsel else proto.CMD_REBOOT)
 
+    def factory_reset(self) -> None:
+        self.request(proto.CMD_FACTORY_RESET)
+
     # Bluetooth device management.
     def scan_start(self, seconds: int) -> None:
         self.request(proto.CMD_SCAN_START, bytes([seconds]))

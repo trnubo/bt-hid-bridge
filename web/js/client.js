@@ -123,6 +123,7 @@ export class Client {
 
   subscribeLogs(on) { return this.request(P.CMD.LOG_SUBSCRIBE, new Uint8Array([on ? 1 : 0])); }
   reboot(bootsel = false) { return this.request(bootsel ? P.CMD.REBOOT_BOOTSEL : P.CMD.REBOOT); }
+  factoryReset() { return this.request(P.CMD.FACTORY_RESET); }
   scanStart(seconds) { return this.request(P.CMD.SCAN_START, new Uint8Array([seconds])); }
   scanStop() { return this.request(P.CMD.SCAN_STOP); }
   pair(addr, atype = null, allowLegacy = false) {

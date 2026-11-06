@@ -3,7 +3,7 @@
 // protocol/PROTOCOL.md. Tested against protocol/test_vectors.json
 // (web/tests/test.html).
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 export const FRAME_SIZE = 64;
 export const HEADER_SIZE = 5;
 export const PAYLOAD_MAX = FRAME_SIZE - HEADER_SIZE;
@@ -26,6 +26,7 @@ export const CMD = {
   GET_SETTINGS: 0x06,
   SET_SETTING: 0x07,
   GET_STATS: 0x08,
+  FACTORY_RESET: 0x09,
   INJECT: 0x10,
   SCAN_START: 0x20,
   SCAN_STOP: 0x21,
@@ -169,7 +170,7 @@ export function decodeFrame(data) {
 // --- payloads ------------------------------------------------------------------
 
 export function decodeInfo(p) {
-  if (p.length < 42) throw new DecodeError("len", `GET_INFO payload too short (${p.length})`);
+  if (p.length < 52) throw new DecodeError("len", `GET_INFO payload too short (${p.length})`);
   const buildFlags = u16(p, 4);
   return {
     protocolVersion: p[0],
@@ -178,6 +179,10 @@ export function decodeInfo(p) {
     flagNames: Object.entries(BUILD_FLAGS).filter(([bit]) => buildFlags & bit).map(([, n]) => n),
     git: cstr(p.subarray(6, 26)),
     board: cstr(p.subarray(26, 42)),
+    btstack: [p[42], p[43], p[44]],
+    cyw43: [p[45], p[46], p[47]],
+    ctrlHciRevision: u16(p, 48),
+    ctrlLmpSubversion: u16(p, 50),
   };
 }
 
@@ -224,14 +229,14 @@ export function encodeSetting(name, value) {
 }
 
 export function decodeStats(p) {
-  if (p.length < 19) throw new DecodeError("len", "GET_STATS payload too short");
+  if (p.length < 23) throw new DecodeError("len", "GET_STATS payload too short");
   const n = p[18];
-  if (p.length < 19 + 5 * n) throw new DecodeError("len", "GET_STATS slots truncated");
+  if (p.length < 23 + 5 * n) throw new DecodeError("len", "GET_STATS slots truncated");
   const slots = [];
-  for (let i = 0; i < n; i++) slots.push([p[19 + 5 * i], u32(p, 20 + 5 * i)]);
+  for (let i = 0; i < n; i++) slots.push([p[23 + 5 * i], u32(p, 24 + 5 * i)]);
   return {
     windowMs: u32(p, 0), loops: u32(p, 4), loopMaxUs: u32(p, 8), reportsIgnored: u32(p, 12),
-    kbqMax: p[16], busyPct: p[17], slots,
+    kbqMax: p[16], busyPct: p[17], slots, rateLimited: u32(p, 19),
   };
 }
 
@@ -299,11 +304,22 @@ export const DEVICE_CHARGING = 0x80;
 export const BATTERY_UNKNOWN = 0xff;
 export const BATTERY_AGE_UNKNOWN = 0xffff;
 export const BATTERY_LOW = 15; // percent: warn at or below
+// LIST_DEVICES security byte (what the pairing achieved, SECURITY.md SEC-16)
+export const SEC = { KNOWN: 0x01, SC: 0x02, AUTHENTICATED: 0x04, LEGACY: 0x08 };
+// LIST_DEVICES Magic Mouse byte: state in the low nibble, bit 7 = multitouch reports seen
+export const MM_STATES = { 0: "", 1: "enabling", 2: "on", 3: "refused", 4: "not sent",
+  5: "off (settings)" };
+export const MM_REPORTS = 0x80;
+
+export function pairingWeak(sec) {
+  if (!(sec & SEC.KNOWN)) return false;
+  return (sec & SEC.LEGACY) !== 0 || (sec & SEC.AUTHENTICATED) === 0;
+}
 
 export function decodeDeviceEntry(p) {
   if (p.length < 2) throw new DecodeError("len", "LIST_DEVICES response too short");
   if (p.length === 2) return { total: p[0], index: p[1], addr: null };
-  if (p.length < 17) throw new DecodeError("len", "LIST_DEVICES entry too short");
+  if (p.length < 20) throw new DecodeError("len", "LIST_DEVICES entry too short");
   const atype = p[8], cod = u24(p, 9), flags = p[12];
   const connected = (flags & DEVICE_CONNECTED) !== 0;
   const report = (flags & DEVICE_REPORT_PROTOCOL) !== 0;
@@ -311,7 +327,8 @@ export function decodeDeviceEntry(p) {
   const age = u16(p, 15);
   return {
     total: p[0], index: p[1], addr: p.slice(2, 8), atype, cod, flags,
-    slot: p[13] === 0xff ? null : p[13], name: utf8(p.subarray(17)),
+    slot: p[13] === 0xff ? null : p[13], name: utf8(p.subarray(20)),
+    security: p[17], keySize: p[18], mm: p[19], weak: pairingWeak(p[17]),
     battery, batteryAgeS: age === BATTERY_AGE_UNKNOWN ? null : age,
     charging: battery !== null && (flags & DEVICE_CHARGING) !== 0,
     kind: deviceKind(atype, cod), connected,
@@ -327,8 +344,8 @@ export function decodeBattery(p) {
 
 export const PAIR_ALLOW_LEGACY = 0x01;
 export const ATYPE_AS_SCANNED = 0xff;
-// PAIR, FORGET and REBOOT_BOOTSEL wait for a press of the bridge's button.
-export const PRESENCE_CMDS = [0x22, 0x23, 0x05];
+// PAIR, FORGET, REBOOT_BOOTSEL and FACTORY_RESET wait for a press of the bridge's button.
+export const PRESENCE_CMDS = [0x22, 0x23, 0x05, 0x09];
 export const PRESENCE_WAIT_MS = 13000; // firmware timeout (10 s) plus a margin
 
 export function encodePair(addr, atype = null, allowLegacy = false) {

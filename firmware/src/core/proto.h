@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PROTO_VERSION 9u
+#define PROTO_VERSION 10u
 #define PROTO_FRAME_SIZE 64u
 #define PROTO_HEADER_SIZE 5u
 #define PROTO_PAYLOAD_MAX (PROTO_FRAME_SIZE - PROTO_HEADER_SIZE)
@@ -27,6 +27,7 @@ typedef enum {
     PROTO_CMD_GET_SETTINGS = 0x06,
     PROTO_CMD_SET_SETTING = 0x07,
     PROTO_CMD_GET_STATS = 0x08,
+    PROTO_CMD_FACTORY_RESET = 0x09, // bonds and settings; needs presence
     PROTO_CMD_INJECT = 0x10, // debug builds (BRIDGE_ENABLE_INJECT)
     PROTO_CMD_SCAN_START = 0x20,
     PROTO_CMD_SCAN_STOP = 0x21,

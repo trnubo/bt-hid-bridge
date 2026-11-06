@@ -27,6 +27,9 @@ typedef struct {
     void (*get_stats)(proto_stats_t *st, bool reset);
     // Called after the OK response is built; the app reboots once it is sent.
     void (*request_reboot)(bool bootsel);
+    // FACTORY_RESET: forget every bond, settings back to defaults (saved).
+    // The handler then requests a reboot.
+    void (*factory_reset)(void);
     void (*set_log_subscribed)(bool on);
     // Called after a setting changed, so the app can apply it.
     void (*setting_changed)(uint8_t id);

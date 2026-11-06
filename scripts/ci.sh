@@ -32,6 +32,14 @@ if grep -E '^BRIDGE_(ENABLE_INJECT|ENABLE_RESET_IFACE|DEBUG_LOG_REPORTS):BOOL=ON
     echo "Release build has a debug-only feature enabled" >&2
     exit 1
 fi
+# Only the Bluetooth parts the bridge uses are linked in (SECURITY.md SEC-21):
+# HID host, HIDS/Battery clients, SDP, GAP/GATT, SM. No serial port, audio,
+# networking or object exchange profiles.
+unused='^(rfcomm|spp|bnep|pan|avdtp|a2dp|avrcp|hfp|hsp|obex|goep|pbap|map|sco|mesh)_'
+if arm-none-eabi-nm firmware/build-ci-release/bridge.elf | awk '{print $3}' | grep -E "$unused"; then
+    echo "Release build links Bluetooth profiles the bridge doesn't use" >&2
+    exit 1
+fi
 
 for cc in gcc clang; do
     step "host tests ($cc, ASan + UBSan, descriptor check)"

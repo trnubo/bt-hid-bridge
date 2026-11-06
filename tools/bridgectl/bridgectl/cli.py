@@ -20,10 +20,17 @@ def _out(args, text: str, data) -> None:
 def cmd_info(c: Client, args) -> int:
     i = c.get_info()
     v = ".".join(map(str, i.fw_version))
+    bts = ".".join(map(str, i.btstack))
+    cyw = ".".join(map(str, i.cyw43))
+    ctrl = (f"controller rev 0x{i.ctrl_hci_revision:04x} lmp 0x{i.ctrl_lmp_subversion:04x}"
+            if i.ctrl_hci_revision or i.ctrl_lmp_subversion else "controller unknown")
     data = {"protocol": i.protocol_version, "firmware": v, "git": i.git,
-            "board": i.board, "build_flags": i.flag_names}
+            "board": i.board, "build_flags": i.flag_names, "btstack": bts, "cyw43": cyw,
+            "controller_hci_revision": i.ctrl_hci_revision,
+            "controller_lmp_subversion": i.ctrl_lmp_subversion}
     _out(args, f"firmware  {v} ({i.git})\nboard     {i.board}\n"
-               f"protocol  {i.protocol_version}\nbuild     {', '.join(i.flag_names) or '-'}",
+               f"protocol  {i.protocol_version}\nbuild     {', '.join(i.flag_names) or '-'}\n"
+               f"bt stack  BTstack {bts}, cyw43 {cyw}, {ctrl}",
          data)
     if i.protocol_version != proto.PROTOCOL_VERSION:
         print(f"warning: device speaks protocol {i.protocol_version}, "
@@ -90,6 +97,12 @@ def cmd_set(c: Client, args) -> int:
 def _ask_for_button(cmd: int, timeout_s: int) -> None:
     print(f"Press the BOOTSEL button on the bridge to confirm (within {timeout_s} s)...",
           flush=True)
+
+
+def cmd_factory_reset(c: Client, args) -> int:
+    c.factory_reset()
+    print("Factory reset: every device forgotten, settings back to defaults; rebooting.")
+    return 0
 
 
 def cmd_reboot(c: Client, args) -> int:
@@ -204,6 +217,8 @@ def build_parser() -> argparse.ArgumentParser:
     pl.set_defaults(fn=cmd_logs)
     sub.add_parser("reboot", help="restart the firmware").set_defaults(fn=cmd_reboot)
     sub.add_parser("bootsel", help="restart into the UF2 bootloader").set_defaults(fn=cmd_reboot)
+    sub.add_parser("factory-reset", help="forget every device and reset all settings "
+                   "(press the bridge's button to confirm)").set_defaults(fn=cmd_factory_reset)
     bt_cmds.add_parsers(sub)
     stats_cmds.add_parsers(sub)
     _add_inject_parser(sub)
