@@ -165,6 +165,18 @@ permission and reconnects by itself after the bridge restarts. On Linux the
 udev rule above gives the browser access (a Flatpak browser also needs device
 access). Firefox and Safari have no WebHID.
 
+For layout work without a bridge, `web/tests/preview.html` shows the real
+page against a fake bridge with sample devices and settings. Open it from
+the same server, or screenshot it headless:
+
+```bash
+chromium --headless=new --allow-file-access-from-files --virtual-time-budget=5000 \
+  --window-size=1280,2300 --screenshot=page.png "file://$PWD/web/tests/preview.html"
+```
+
+Headless Chromium is never narrower than 500 px; for a phone width, put the
+preview in a 390 px wide `<iframe>`.
+
 ## BOOTSEL button
 
 With no computer at hand, hold the bridge's BOOTSEL button and watch the LED;

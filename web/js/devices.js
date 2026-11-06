@@ -22,31 +22,32 @@ export function ago(s) {
   return `${Math.floor(s / 3600)} h`;
 }
 
-// Battery cell: level, charging / low badge, and how old if not fresh.
-function batteryCell(d) {
-  if (d.battery === null) return el("td", { class: "sub", textContent: d.connected ? "unknown" : "" });
-  const td = el("td", {}, el("span", { textContent: `${d.battery}%` }));
-  if (d.charging) td.append(" ", el("span", { class: "badge ok", textContent: "charging" }));
-  else if (d.battery <= P.BATTERY_LOW) td.append(" ", el("span", { class: "badge low", textContent: "low" }));
+// Battery: level, charging / low badge, and how old if not fresh.
+function batteryValue(d) {
+  if (d.battery === null) return d.connected ? "unknown" : null;
+  const parts = [`${d.battery}%`];
+  if (d.charging) parts.push(" ", el("span", { class: "badge ok", textContent: "charging" }));
+  else if (d.battery <= P.BATTERY_LOW) parts.push(" ", el("span", { class: "badge low", textContent: "low" }));
   if (d.batteryAgeS !== null && (!d.connected || d.batteryAgeS >= 600)) {
-    td.append(el("div", { class: "sub", textContent: `reported ${ago(d.batteryAgeS)} ago` }));
+    parts.push(el("span", { class: "sub", textContent: `, reported ${ago(d.batteryAgeS)} ago` }));
   }
-  return td;
+  return parts;
 }
 
 const BADGE = { strong: "ok", unauthenticated: "warn", weak: "low", OK: "muted" };
 
-// Pairing and link encryption, each with a badge (SECURITY.md SEC-16).
-function securityLines(d) {
+// Pairing and link encryption rows, each with a badge (SECURITY.md SEC-16).
+function securityRows(d) {
   const p = pairing(d.atype, d.security);
-  if (!p) return [el("div", { class: "sub", textContent: "pairing unknown" })];
+  if (!p) return [["Pairing", "unknown (no key stored)"]];
   const info = PAIRING[p.level];
-  const pair = el("div", { class: "sub", textContent: `Paired: ${p.method}, ${p.scheme} ` },
-    el("span", { class: `badge ${BADGE[p.level]}`, textContent: info.label, title: info.meaning }));
   const enc = encryption(d.atype, d.security, d.keySize);
-  const link = el("div", { class: "sub", textContent: `${enc.text} ` },
-    el("span", { class: `badge ${BADGE[enc.rating] || "low"}`, textContent: enc.rating }));
-  return [pair, link];
+  return [
+    ["Pairing", [`${p.method}, ${p.scheme} `,
+      el("span", { class: `badge ${BADGE[p.level]}`, textContent: info.label, title: info.meaning })]],
+    ["Encryption", [`${enc.text} `,
+      el("span", { class: `badge ${BADGE[enc.rating] || "low"}`, textContent: enc.rating })]],
+  ];
 }
 
 export function mmText(mm) {
@@ -56,21 +57,27 @@ export function mmText(mm) {
   return mm & P.MM_REPORTS ? "Multitouch on, touch reports arriving" : "Multitouch on, no touch reports yet";
 }
 
-export function deviceRow(d, onForget) {
-  const state = d.connected ? el("span", { class: "state-on", textContent: "connected" })
-    : el("span", { textContent: "not connected" });
-  const status = el("td", {}, state);
+// One paired device: a heading line (name, type, state, Forget) and its details.
+export function deviceItem(d, onForget) {
+  const state = el("span", { class: d.connected ? "pill pill-on" : "pill pill-off",
+    textContent: d.connected ? "connected" : "not connected" });
+  const head = el("div", { class: "dev-head" },
+    el("div", { class: "dev-title" },
+      el("strong", { textContent: d.name || "(no name)" }),
+      el("span", { class: "muted", textContent: `${busLabel(d.atype)} ${d.kind}` }), state),
+    el("button", { class: "small", textContent: "Forget", onclick: () => onForget(d) }));
+  const rows = [];
   if (d.connected) {
-    status.append(el("div", { class: "sub",
-      textContent: `${d.protocol} protocol${d.caps.length ? ": " + d.caps.join(", ") : ""}` }));
+    rows.push(["Input", `${d.protocol} protocol${d.caps.length ? ": " + d.caps.join(", ") : ""}`]);
   }
   const mm = mmText(d.mm);
-  if (mm) status.append(el("div", { class: "sub", textContent: mm }));
-  return el("tr", {},
-    el("td", {}, el("div", { textContent: d.name || "(no name)" }), ...securityLines(d)),
-    el("td", { textContent: `${busLabel(d.atype)} ${d.kind}` }),
-    status,
-    batteryCell(d),
-    el("td", { class: "addr", textContent: P.formatAddr(d.addr) }),
-    el("td", {}, el("button", { class: "small", textContent: "Forget", onclick: () => onForget(d) })));
+  if (mm) rows.push(["Scrolling", mm]);
+  rows.push(...securityRows(d));
+  const bat = batteryValue(d);
+  if (bat !== null) rows.push(["Battery", bat]);
+  rows.push(["Address", el("span", { class: "addr", textContent: P.formatAddr(d.addr) })]);
+  const dl = el("dl", { class: "kv dev-details" },
+    ...rows.flatMap(([k, v]) => [el("dt", { textContent: k }),
+      el("dd", {}, ...(Array.isArray(v) ? v : [v]))]));
+  return el("li", { class: "device" }, head, dl);
 }

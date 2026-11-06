@@ -63,7 +63,7 @@ code { background: var(--code-bg); padding: 0 0.3em; border-radius: 4px; font-si
 main { max-width: 1040px; margin: 0 auto; padding: 16px; }
 
 /* minmax(0, …): wide tables scroll inside their card instead of widening the page. */
-.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .span2 { grid-column: span 2; }
 @media (max-width: 760px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
@@ -113,7 +113,7 @@ table.list td:last-child { text-align: right; white-space: nowrap; }
 .addr { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 0.85rem; white-space: nowrap; }
 .sub { color: var(--muted); font-size: 0.82rem; }
 .state-on { color: var(--ok); }
-.badge { font-size: 0.75rem; padding: 0 0.4rem; border-radius: 999px; border: 1px solid currentColor; }
+.badge { font-size: 0.75rem; padding: 0 0.4rem; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
 .badge.ok { color: var(--ok); }
 .badge.low { color: var(--danger); font-weight: 600; }
 .badge.warn { color: var(--warn); }
@@ -141,6 +141,19 @@ dl.kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
 .settings { display: grid; gap: 0.6rem; }
 .setting { display: grid; gap: 0.2rem; }
+/* Checkbox settings: the box stays beside its label, long labels wrap beside it. */
+.setting.check { grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 0.5rem; }
+.setting.check input { margin-top: 0.3rem; }
+h3 { font-size: 0.92rem; margin: 1.1rem 0 0.5rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }
+
+/* Paired devices: one block each, a heading line and a details list. */
+ul.devices { list-style: none; margin: 0; padding: 0; }
+.device { padding: 0.7rem 0; border-top: 1px solid var(--line); }
+.device:first-child { border-top: 0; padding-top: 0.2rem; }
+.dev-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; }
+.dev-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.15rem 0.6rem; min-width: 0; }
+.dev-title .pill { font-size: 0.78rem; padding: 0 0.5rem; }
+dl.dev-details { margin: 0.35rem 0 0; font-size: 0.86rem; gap: 0.1rem 1rem; }
 .setting label { font-size: 0.9rem; }
 .setting .row input[type="number"] { width: 7rem; }
 .saved { color: var(--ok); font-size: 0.85rem; }

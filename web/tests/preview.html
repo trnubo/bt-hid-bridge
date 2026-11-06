@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridge page preview</title>
+<link rel="stylesheet" href="../style.css">
+<!-- The real page (../index.html) against a fake bridge (fake_bridge.js), for
+     layout work: open in a browser, or screenshot with headless Chromium
+     (--allow-file-access-from-files). Module scripts run in order after
+     this body is in place: the fake first, then the page's own app.js. -->
+<body>
+<script>
+  const xhr = new XMLHttpRequest();
+  xhr.open("GET", "../index.html", false); // synchronous: before the modules run
+  xhr.send();
+  const page = new DOMParser().parseFromString(xhr.responseText, "text/html");
+  document.body.replaceChildren(...page.body.children);
+</script>
+<script type="module" src="fake_bridge.js"></script>
+<script type="module" src="../js/app.js"></script>

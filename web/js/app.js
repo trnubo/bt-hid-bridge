@@ -3,7 +3,7 @@
 // Everything the bridge sends is shown with textContent, never as HTML.
 import * as P from "./proto.js";
 import { Client, grantedDevice, hidSupported, requestDevice } from "./client.js";
-import { busLabel, deviceRow, el } from "./devices.js";
+import { busLabel, deviceItem, el } from "./devices.js";
 
 const $ = (id) => document.getElementById(id);
 const LOG_MAX_LINES = 3000;
@@ -123,18 +123,21 @@ async function autoConnect() {
 
 // --- info and status ------------------------------------------------------------
 
+let infoRows = [], statusRows = []; // one list in the Bridge card
+
 const hex4 = (n) => n.toString(16).padStart(4, "0");
 
 async function refreshInfo() {
   const i = await client.getInfo();
-  fillKv($("info"), [
+  infoRows = [
     ["Firmware", `${i.fw.join(".")} (${i.git})`],
     ["Board", i.board],
     ["Protocol", `${i.protocolVersion}${i.flagNames.length ? ", " + i.flagNames.join(", ") : ""}`],
     ["Bluetooth stack", `BTstack ${i.btstack.join(".")}, cyw43 ${i.cyw43.join(".")}, controller ` +
       (i.ctrlHciRevision || i.ctrlLmpSubversion
         ? `rev 0x${hex4(i.ctrlHciRevision)} lmp 0x${hex4(i.ctrlLmpSubversion)}` : "unknown")],
-  ]);
+  ];
+  fillKv($("info"), [...infoRows, ...statusRows]);
   const warn = $("proto-warn");
   warn.hidden = i.protocolVersion === P.PROTOCOL_VERSION;
   warn.textContent = `This page speaks protocol ${P.PROTOCOL_VERSION}, the bridge ${i.protocolVersion}. ` +
@@ -150,7 +153,7 @@ async function refreshStatus() {
   if (s.flags & P.STATUS_SUSPENDED) usb.push("host asleep");
   usb.push(s.flags & P.STATUS_WAKEUP_ENABLED ? "can wake the host" : "can't wake the host");
   const leds = ["Num", "Caps", "Scroll"].filter((_, i) => s.leds & (1 << i));
-  fillKv($("status"), [
+  statusRows = [
     ["Bluetooth", `${P.BT_STATES[c.bt_state] || c.bt_state}, ${P.PAIRING_STATES[c.pairing_state] || c.pairing_state}`],
     ["Devices connected", String(c.devices)],
     ["USB", usb.join(", ")],
@@ -158,7 +161,8 @@ async function refreshStatus() {
     ["Up", duration(c.uptime_s)],
     ["Reports", `${c.reports_in} in, ${c.reports_out} out, ${c.reports_dropped} lost`],
     ["Last restart", P.RESET_REASONS[s.resetReason] || String(s.resetReason)],
-  ]);
+  ];
+  fillKv($("info"), [...infoRows, ...statusRows]);
   const scanning = c.pairing_state === 1;
   show("scan-stop", scanning);
   $("scan").disabled = scanning || c.pairing_state === 2;
@@ -169,7 +173,7 @@ async function refreshStatus() {
 async function refreshDevices() {
   if (!client) return;
   const list = await client.listDevices();
-  const rows = list.map((d) => deviceRow(d, forgetOne));
+  const rows = list.map((d) => deviceItem(d, forgetOne));
   $("devices").replaceChildren(...rows);
   const low = list.filter((d) => d.battery !== null && d.battery <= P.BATTERY_LOW && !d.charging);
   show("low-battery", low.length > 0);
@@ -328,10 +332,15 @@ function onDeviceState(s) {
 
 // --- settings -------------------------------------------------------------------
 
+// Shown in their own subsection.
+const APPLE_SETTINGS = new Set(["apple_fn_mode", "magic_mouse_scroll", "magic_mouse_middle"]);
+
 async function refreshSettings() {
   const values = await client.getSettings();
-  const rows = P.SETTINGS.filter((s) => s.name in values).map((s) => settingRow(s, values[s.name]));
-  $("settings").replaceChildren(...rows);
+  const row = (s) => settingRow(s, values[s.name]);
+  const known = P.SETTINGS.filter((s) => s.name in values);
+  $("settings").replaceChildren(...known.filter((s) => !APPLE_SETTINGS.has(s.name)).map(row));
+  $("settings-apple").replaceChildren(...known.filter((s) => APPLE_SETTINGS.has(s.name)).map(row));
 }
 
 function settingInput(s, value) {
@@ -368,7 +377,7 @@ function settingRow(s, value) {
   };
   input.addEventListener("change", save);
   const label = el("label", { htmlFor: input.id, textContent: s.label });
-  if (s.kind === "bool") return el("div", { class: "setting" }, el("div", { class: "row" }, input, label, note));
+  if (s.kind === "bool") return el("div", { class: "setting check" }, input, el("div", {}, label, " ", note));
   return el("div", { class: "setting" }, label, el("div", { class: "row" }, input, note));
 }
 
