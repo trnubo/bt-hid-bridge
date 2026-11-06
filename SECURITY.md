@@ -87,6 +87,52 @@ The bridge is also a Bluetooth *HID host* that stays connectable at all times (s
 
 **SEC-16** Store per bond: transport (Classic/LE), Secure Connections yes/no, authenticated (MitM) yes/no, encryption key size, pairing method, pairing time. Expose these in `LIST_DEVICES` and the UI, with a clear "weak pairing" label for unauthenticated or legacy bonds.
 
+#### What the pairing labels mean (as implemented, M11)
+
+Two separate questions, each with its own label in `bridgectl devices` and
+on the page:
+
+- **Pairing**: how the key was agreed. Could someone who *recorded* the
+  pairing work out the key (passive eavesdropping)? Could someone *relaying*
+  between the device and the bridge while they paired end up with keys to
+  both (man in the middle)?
+- **Encryption**: how the traffic is protected afterwards: the cipher and
+  the key length.
+
+| Pairing label | Recording the pairing | Man in the middle while pairing | Cases |
+| --- | --- | --- | --- |
+| **strong pairing** | doesn't give the key | detected (a number is compared) | passkey or numeric comparison, with Secure Connections (Classic or LE) or Classic Simple Pairing (P-192) |
+| **unauthenticated pairing** | doesn't give the key (elliptic-curve key exchange) | not detected | Just Works: Classic Simple Pairing or Secure Connections, LE Secure Connections |
+| **weak pairing** | gives the key | not detected | LE legacy pairing (Just Works uses a temporary key of 0; a 6-digit passkey is guessed in moments from the recording); Classic legacy PIN |
+
+| Encryption label | Cases |
+| --- | --- |
+| **128-bit AES-CCM: strong** | every LE link; Classic links of Secure Connections bonds |
+| **128-bit E0: OK** | Classic links without Secure Connections. E0 is the older Bluetooth cipher; its known weaknesses are academic at 128 bits. The practical attack, forcing a short key (KNOB), is refused (SEC-18) |
+
+Keys are 16 bytes, i.e. 128 bits; the bridge refuses anything shorter. For a
+Classic device that isn't connected the size shows as "128-bit (required)":
+it is only known per link.
+
+The two labels are linked one way: if the pairing was **weak** and someone
+recorded it, they have the key, and strong encryption no longer protects
+that device's traffic. Forgetting and pairing the device again (somewhere
+nobody is recording) makes a new key and ends that. An **unauthenticated**
+pairing is only exposed to an attacker who was actively interfering at the
+moment of pairing; once bonded, that window is closed until the next pairing.
+Either way, since M10 an attacker can't pair afresh with the bridge or take
+over a bonded device's slot without an open pairing window and a button
+press.
+
+The devices on hand (2026-11-06): Magic Keyboard, Magic Mouse 2 and Keychron
+K10 Pro support neither Classic Secure Connections nor a way to compare
+numbers, so they show unauthenticated pairing and E0 encryption; the Dell mouse pairs with LE
+legacy pairing, so it shows weak pairing with AES-CCM encryption (low impact:
+pointer movement, not keystrokes). The bridge itself supports Secure
+Connections on both transports (docs/hw-tests/M11.md). Practical advice:
+pair in private; a keyboard with Secure Connections and passkey entry gets
+strong pairing.
+
 ### 5.4 Legacy PIN pairing (decision)
 
 Legacy PIN pairing (pre-2.1 keyboards) is crackable by anyone who sniffs the pairing. Recommended handling:

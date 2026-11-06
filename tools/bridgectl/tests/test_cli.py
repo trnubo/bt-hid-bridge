@@ -291,6 +291,7 @@ def test_inject_unknown_key_is_usage_error(capsys):
 
 A = bytes.fromhex("dc2c26a1b2c3")
 B = bytes.fromhex("f1e2d3c4b5a6")
+C = bytes.fromhex("fa784f067e63")
 
 
 def test_scan_prints_results(capsys):
@@ -396,20 +397,29 @@ def test_devices_battery(capsys):
 
 def test_devices_security_and_magic_mouse(capsys):
     dev = FakeDevice()
-    dev.bonds = [(A, "Magic Mouse", True), (B, "Old keyboard", False), (bytes(6), "?", False)]
-    dev.security = {A: (proto.SEC_KNOWN | proto.SEC_SC, 16, 2 | proto.MM_REPORTS),
-                    B: (proto.SEC_KNOWN | proto.SEC_LEGACY, 0, 0)}
+    dev.bonds = [(A, "Magic Mouse", True), (B, "Old keyboard", False), (bytes(6), "?", False),
+                 (C, "Dell", True, proto.ATYPE_LE_RANDOM, 0x3C2)]
+    dev.security = {A: (proto.SEC_KNOWN, 16, 2 | proto.MM_REPORTS),
+                    B: (proto.SEC_KNOWN | proto.SEC_LEGACY, 0, 0),
+                    C: (proto.SEC_KNOWN, 16, 0)}
     assert run(dev, "devices") == 0
     out = capsys.readouterr().out
-    assert ("pairing   Just Works, Secure Connections, 16-byte key  WEAK: unauthenticated, "
-            "no passkey was compared") in out
+    assert ("pairing   Just Works, no Secure Connections: unauthenticated pairing (resists "
+            "eavesdropping, not a man in the middle while pairing)") in out
+    assert "link      128-bit E0 encryption: OK" in out
     assert "multitouch on, touch reports arriving" in out
-    assert "pairing   legacy PIN, no Secure Connections  WEAK: legacy PIN pairing" in out
+    assert ("pairing   legacy PIN, legacy PIN pairing: weak pairing (can be cracked from a "
+            "recording of the pairing)") in out
+    assert "link      128-bit (required) E0 encryption: OK" in out  # not connected
     assert "pairing   unknown" in out
+    assert "pairing   Just Works, LE legacy pairing: weak pairing" in out
+    assert "link      128-bit AES-CCM encryption: strong" in out
     assert run(dev, "--json", "devices") == 0
     data = json.loads(capsys.readouterr().out)
-    assert data[0]["security"] == {"method": "Just Works", "secure_connections": True,
-                                   "authenticated": False, "key_size": 16, "weak": True}
+    assert data[0]["security"] == {
+        "pairing": "unauthenticated", "method": "Just Works", "scheme": "no Secure Connections",
+        "secure_connections": False, "authenticated": False,
+        "encryption": {"cipher": "E0", "bits": 128, "rating": "OK"}}
     assert data[0]["magic_mouse"] == "multitouch on, touch reports arriving"
     assert data[2]["security"] is None and data[2]["magic_mouse"] is None
 

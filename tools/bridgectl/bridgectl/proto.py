@@ -343,13 +343,6 @@ class DeviceEntry:
     name: str = ""
 
     @property
-    def weak(self) -> bool:
-        """Unauthenticated (Just Works) or legacy PIN (SECURITY.md SEC-16)."""
-        if not self.security & SEC_KNOWN:
-            return False
-        return bool(self.security & SEC_LEGACY) or not self.security & SEC_AUTHENTICATED
-
-    @property
     def charging(self) -> bool:
         return self.battery is not None and bool(self.flags & DEVICE_CHARGING)
 

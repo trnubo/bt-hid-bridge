@@ -207,8 +207,10 @@ stored key, so it is there for devices that aren't connected too:
 | 2 | authenticated: a passkey or number was compared (MITM protection) |
 | 3 | legacy PIN pairing (pre-2.1 keyboard) |
 
-A pairing is *weak* if it is known and either unauthenticated (Just Works)
-or legacy. key_size: encryption key size in bytes (Classic: of the live
+Clients label the pairing strong, unauthenticated or weak from these bits and
+the address type (an LE bond without bit 1 is LE legacy pairing, which is
+weak), and the encryption AES-CCM (LE, or Classic with bit 1) or E0; see
+SECURITY.md "What the pairing labels mean". key_size: encryption key size in bytes (Classic: of the live
 link, 0 when not connected; BLE: of the stored key); 0 = unknown.
 
 mm: Magic Mouse 2 multitouch (M9). Low 4 bits: 0 not a Magic Mouse (or not

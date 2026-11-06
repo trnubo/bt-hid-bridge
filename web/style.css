@@ -9,6 +9,7 @@
   --ok: #1b7f3b;
   --warn-bg: #fff6e0;
   --warn-line: #e9c46a;
+  --warn: #8a5a00;
   --err-bg: #fdecec;
   --err-line: #e5a3a3;
   --danger: #b42318;
@@ -28,6 +29,7 @@
     --ok: #4cc77a;
     --warn-bg: #3a3120;
     --warn-line: #7a6430;
+    --warn: #e3b341;
     --err-bg: #3b2224;
     --err-line: #7d3a3e;
     --danger: #ff8a80;
@@ -114,6 +116,8 @@ table.list td:last-child { text-align: right; white-space: nowrap; }
 .badge { font-size: 0.75rem; padding: 0 0.4rem; border-radius: 999px; border: 1px solid currentColor; }
 .badge.ok { color: var(--ok); }
 .badge.low { color: var(--danger); font-weight: 600; }
+.badge.warn { color: var(--warn); }
+.badge.muted { color: var(--muted); }
 
 .pair-progress {
   border: 1px solid var(--accent); border-radius: var(--radius); padding: 0.8rem 1rem; margin: 0.6rem 0;

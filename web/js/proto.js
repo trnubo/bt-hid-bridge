@@ -311,10 +311,6 @@ export const MM_STATES = { 0: "", 1: "enabling", 2: "on", 3: "refused", 4: "not 
   5: "off (settings)" };
 export const MM_REPORTS = 0x80;
 
-export function pairingWeak(sec) {
-  if (!(sec & SEC.KNOWN)) return false;
-  return (sec & SEC.LEGACY) !== 0 || (sec & SEC.AUTHENTICATED) === 0;
-}
 
 export function decodeDeviceEntry(p) {
   if (p.length < 2) throw new DecodeError("len", "LIST_DEVICES response too short");
@@ -328,7 +324,7 @@ export function decodeDeviceEntry(p) {
   return {
     total: p[0], index: p[1], addr: p.slice(2, 8), atype, cod, flags,
     slot: p[13] === 0xff ? null : p[13], name: utf8(p.subarray(20)),
-    security: p[17], keySize: p[18], mm: p[19], weak: pairingWeak(p[17]),
+    security: p[17], keySize: p[18], mm: p[19],
     battery, batteryAgeS: age === BATTERY_AGE_UNKNOWN ? null : age,
     charging: battery !== null && (flags & DEVICE_CHARGING) !== 0,
     kind: deviceKind(atype, cod), connected,

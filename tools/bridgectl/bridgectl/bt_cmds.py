@@ -1,7 +1,7 @@
 """bridgectl scan / pair / forget / devices."""
 from __future__ import annotations
 
-from . import proto
+from . import linksec, proto
 from .events import event_stream
 
 PAIR_TIMEOUT_S = 75  # firmware gives up after 60 s
@@ -137,35 +137,31 @@ def cmd_devices(c, args) -> int:
         if e.connected:
             what = f" ({', '.join(e.caps)})" if e.caps else ""
             print(f"{'':19}{e.protocol} protocol{what}")
-        for line in (security_text(e), battery_text(e), mm_text(e)):
+        for line in (*security_text(e), battery_text(e), mm_text(e)):
             if line:
                 print(f"{'':19}{line}")
     return 0
 
 
-def _method(e) -> str:
-    if e.security & proto.SEC_LEGACY:
-        return "legacy PIN"
-    return "passkey" if e.security & proto.SEC_AUTHENTICATED else "Just Works"
-
-
-def security_text(e) -> str:
-    """How the pairing was made (SECURITY.md SEC-16); weak ones say so."""
-    if not e.security & proto.SEC_KNOWN:
-        return "pairing   unknown (no key stored?)"
-    sc = "Secure Connections" if e.security & proto.SEC_SC else "no Secure Connections"
-    key = f", {e.key_size}-byte key" if e.key_size else ""
-    weak = "  WEAK: " + ("legacy PIN pairing" if e.security & proto.SEC_LEGACY
-                         else "unauthenticated, no passkey was compared") if e.weak else ""
-    return f"pairing   {_method(e)}, {sc}{key}{weak}"
+def security_text(e) -> list[str]:
+    """How the pairing was made and how the link is encrypted (SECURITY.md SEC-16)."""
+    p = linksec.pairing(e.atype, e.security)
+    if p is None:
+        return ["pairing   unknown (no key stored?)"]
+    enc = linksec.encryption(e.atype, e.security, e.key_size)
+    return [f"pairing   {p.method}, {p.scheme}: {p.label} ({p.meaning})",
+            f"link      {enc.text}"]
 
 
 def security_data(e) -> dict | None:
-    if not e.security & proto.SEC_KNOWN:
+    p = linksec.pairing(e.atype, e.security)
+    if p is None:
         return None
-    return {"method": _method(e), "secure_connections": bool(e.security & proto.SEC_SC),
+    enc = linksec.encryption(e.atype, e.security, e.key_size)
+    return {"pairing": p.level, "method": p.method, "scheme": p.scheme,
+            "secure_connections": bool(e.security & proto.SEC_SC),
             "authenticated": bool(e.security & proto.SEC_AUTHENTICATED),
-            "key_size": e.key_size or None, "weak": e.weak}
+            "encryption": {"cipher": enc.cipher, "bits": enc.bits, "rating": enc.rating}}
 
 
 def mm_text(e) -> str:

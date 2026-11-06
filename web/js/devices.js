@@ -1,5 +1,6 @@
 // Paired-device table rows for the WebHID page (app.js): state, how the
 // pairing was made (SECURITY.md SEC-16), battery, Magic Mouse multitouch.
+import { encryption, PAIRING, pairing } from "./linksec.js";
 import * as P from "./proto.js";
 
 export function el(tag, props = {}, ...children) {
@@ -33,24 +34,19 @@ function batteryCell(d) {
   return td;
 }
 
-export function pairingMethod(sec) {
-  if (sec & P.SEC.LEGACY) return "legacy PIN";
-  return sec & P.SEC.AUTHENTICATED ? "passkey" : "Just Works";
-}
+const BADGE = { strong: "ok", unauthenticated: "warn", weak: "low", OK: "muted" };
 
-// "Just Works, Secure Connections, 16-byte key" plus a weak badge.
-function securityLine(d) {
-  if (!(d.security & P.SEC.KNOWN)) return el("div", { class: "sub", textContent: "pairing unknown" });
-  const parts = [pairingMethod(d.security),
-    d.security & P.SEC.SC ? "Secure Connections" : "no Secure Connections"];
-  if (d.keySize) parts.push(`${d.keySize}-byte key`);
-  const div = el("div", { class: "sub", textContent: `Paired: ${parts.join(", ")}` });
-  if (d.weak) {
-    div.append(" ", el("span", { class: "badge low", textContent: "weak",
-      title: d.security & P.SEC.LEGACY ? "Legacy PIN pairing: easy to crack if overheard."
-        : "No passkey was compared when pairing, so it wasn't protected against an eavesdropper in the middle." }));
-  }
-  return div;
+// Pairing and link encryption, each with a badge (SECURITY.md SEC-16).
+function securityLines(d) {
+  const p = pairing(d.atype, d.security);
+  if (!p) return [el("div", { class: "sub", textContent: "pairing unknown" })];
+  const info = PAIRING[p.level];
+  const pair = el("div", { class: "sub", textContent: `Paired: ${p.method}, ${p.scheme} ` },
+    el("span", { class: `badge ${BADGE[p.level]}`, textContent: info.label, title: info.meaning }));
+  const enc = encryption(d.atype, d.security, d.keySize);
+  const link = el("div", { class: "sub", textContent: `${enc.text} ` },
+    el("span", { class: `badge ${BADGE[enc.rating] || "low"}`, textContent: enc.rating }));
+  return [pair, link];
 }
 
 export function mmText(mm) {
@@ -71,7 +67,7 @@ export function deviceRow(d, onForget) {
   const mm = mmText(d.mm);
   if (mm) status.append(el("div", { class: "sub", textContent: mm }));
   return el("tr", {},
-    el("td", {}, el("div", { textContent: d.name || "(no name)" }), securityLine(d)),
+    el("td", {}, el("div", { textContent: d.name || "(no name)" }), ...securityLines(d)),
     el("td", { textContent: `${busLabel(d.atype)} ${d.kind}` }),
     status,
     batteryCell(d),

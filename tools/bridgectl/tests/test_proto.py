@@ -137,16 +137,6 @@ def test_device_entry(v):
     assert (e.security, e.key_size, e.mm) == (v["security"], v["key_size"], v["mm"])
 
 
-def test_weak_pairing():
-    e = proto.DeviceEntry(1, 0, security=proto.SEC_KNOWN | proto.SEC_SC)
-    assert e.weak  # Just Works
-    e.security |= proto.SEC_AUTHENTICATED
-    assert not e.weak
-    e.security |= proto.SEC_LEGACY
-    assert e.weak
-    assert not proto.DeviceEntry(1, 0).weak  # unknown: no claim
-
-
 @pytest.mark.parametrize("v", VECTORS["battery"], ids=lambda v: v["name"])
 def test_battery_event(v):
     b = proto.decode_battery(bytes.fromhex(v["payload"]))

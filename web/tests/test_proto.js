@@ -1,4 +1,5 @@
 // web/js/proto.js against protocol/test_vectors.json (as the C and Python tests).
+import * as L from "../js/linksec.js";
 import * as P from "../js/proto.js";
 
 const failures = [];
@@ -94,9 +95,25 @@ function run(V) {
       e.charging === (e.battery !== null && Boolean(v.flags & 0x80)) &&
       e.security === v.security && e.keySize === v.key_size && e.mm === v.mm);
   }
-  check("weak pairing", P.pairingWeak(P.SEC.KNOWN | P.SEC.SC) &&
-    !P.pairingWeak(P.SEC.KNOWN | P.SEC.SC | P.SEC.AUTHENTICATED) &&
-    P.pairingWeak(P.SEC.KNOWN | P.SEC.AUTHENTICATED | P.SEC.LEGACY) && !P.pairingWeak(0));
+  // Pairing and encryption labels (as tools/bridgectl/tests/test_linksec.py).
+  const K = P.SEC.KNOWN, SC = P.SEC.SC, AUTH = P.SEC.AUTHENTICATED, LEG = P.SEC.LEGACY;
+  for (const [atype, sec, level, scheme] of [
+    [0, K | SC | AUTH, "strong", "Secure Connections"], [0, K | AUTH, "strong", "no Secure Connections"],
+    [0, K | SC, "unauthenticated", "Secure Connections"], [0, K, "unauthenticated", "no Secure Connections"],
+    [0, K | LEG, "weak", "legacy PIN pairing"], [2, K | SC | AUTH, "strong", "LE Secure Connections"],
+    [2, K | SC, "unauthenticated", "LE Secure Connections"], [2, K, "weak", "LE legacy pairing"],
+    [2, K | AUTH, "weak", "LE legacy pairing"]]) {
+    const p = L.pairing(atype, sec);
+    check(`pairing ${atype} ${sec}`, p.level === level && p.scheme === scheme);
+  }
+  check("pairing unknown", L.pairing(0, 0) === null && L.encryption(2, 0, 16) === null);
+  for (const [atype, sec, size, text, rating] of [
+    [0, K, 16, "128-bit E0 encryption", "OK"], [0, K | SC, 16, "128-bit AES-CCM encryption", "strong"],
+    [2, K, 16, "128-bit AES-CCM encryption", "strong"], [0, K, 0, "128-bit (required) E0 encryption", "OK"],
+    [2, K, 7, "56-bit AES-CCM encryption", "weak"]]) {
+    const e = L.encryption(atype, sec, size);
+    check(`encryption ${atype} ${sec} ${size}`, e.text === text && e.rating === rating);
+  }
   for (const v of V.battery) {
     const b = P.decodeBattery(bytes(v.payload));
     check(`battery ${v.name}`, hex(b.addr) === v.addr && b.level === v.level && b.charging === v.charging);
