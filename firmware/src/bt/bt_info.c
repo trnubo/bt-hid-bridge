@@ -28,6 +28,11 @@ void bt_log_identity(void) {
     LOG_INFO("bt working, addr %s; BTstack %s, cyw43 %u.%u.%u, controller rev 0x%04x lmp 0x%04x",
              bd_addr_to_str(addr), BTSTACK_VERSION_STRING, CYW43_VERSION_MAJOR, CYW43_VERSION_MINOR,
              CYW43_VERSION_MICRO, s_hci_revision, s_lmp_subversion);
+    // Classic Secure Connections needs the controller's support (BTstack
+    // turns it on at start-up if the controller has the HCI command); a bond
+    // only gets it if the device supports it too.
+    LOG_INFO("bt: Classic Secure Connections %s",
+             gap_secure_connections_active() ? "on" : "not available on this controller");
 }
 
 // HCI Read Local Version Information, sent by BTstack at start-up.
