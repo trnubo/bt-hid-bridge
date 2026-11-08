@@ -74,7 +74,7 @@ The command round trip (`t_ack − t_send`) is typically 1–2 ms with a full-sp
 3. Connect the two wires to the relay output, pins 3 and 4, either way round.
 
 ```
-  Pico GP15 ──[220 Ω]── 1 ┌─────────┐ 4 ── wire A ── K10 socket contact 1
+  Pico GP22 ──[220 Ω]── 1 ┌─────────┐ 4 ── wire A ── K10 socket contact 1
                           │G3VM-61A1│
   Pico GND ────────────── 2 └─────────┘ 3 ── wire B ── K10 socket contact 2
 ```
@@ -84,7 +84,7 @@ The relay's 130 pF off-state capacitance sits across the switch. QMK's matrix de
 ### 3.3 Calibration jig (second relay)
 
 ```
-  Pico GP14 ──[220 Ω]── 1 ┌─────────┐ 4 ── Pico GP13 (input) ──[10 kΩ]── 3V3
+  Pico GP20 ──[220 Ω]── 1 ┌─────────┐ 4 ── Pico GP21 (input) ──[10 kΩ]── 3V3
                           │G3VM-61A1│
   Pico GND ────────────── 2 └─────────┘ 3 ── GND
 ```
@@ -118,7 +118,7 @@ Small pico-sdk program; stdio over USB CDC is fine here, since this isn't the br
 - Act on the command in the receive path before doing anything else; reply immediately after. No logging between receiving and acting.
 - GPIO drive strength 12 mA; slew fast.
 - Safety: if a press lasts longer than 2 s, release automatically (the host script crashed), so the keyboard is never left with a held key.
-- As built: also `S` (status: pressed, automatic releases so far) and `B` (restart into the USB bootloader; the rig has no picotool reset interface). The rig uses its own USB serial interface, polled continuously in the main loop rather than through pico-sdk's stdio (which polls every 1 ms), so a command acts within microseconds of arriving. Pins: GP15 key relay, GP14 jig relay, GP13 jig sense. `C` streams one line `s <t_on_us> <t_off_us>` per cycle (−1 = timed out after 10 ms) and `done <cycles> <timeouts>`; the host computes the statistics. The host finds the rig by its USB product string "Latency rig".
+- As built: also `S` (status: pressed, automatic releases so far) and `B` (restart into the USB bootloader; the rig has no picotool reset interface). The rig uses its own USB serial interface, polled continuously in the main loop rather than through pico-sdk's stdio (which polls every 1 ms), so a command acts within microseconds of arriving. Pins: GP22 key relay, GP20 jig relay, GP21 jig sense. `C` streams one line `s <t_on_us> <t_off_us>` per cycle (−1 = timed out after 10 ms) and `done <cycles> <timeouts>`; the host computes the statistics. The host finds the rig by its USB product string "Latency rig".
 
 ## 6. Host script (`tools/latency`, Linux)
 

@@ -17,9 +17,9 @@
 #include "pico/stdlib.h"
 #include "tusb.h"
 
-#define PIN_KEY_LED 15   // key relay LED (through 220 ohm)
-#define PIN_CAL_LED 14   // jig relay LED
-#define PIN_CAL_SENSE 13 // jig relay output, pulled up: low while the relay conducts
+#define PIN_KEY_LED 22   // key relay LED (through 220 ohm)
+#define PIN_CAL_LED 20   // jig relay LED
+#define PIN_CAL_SENSE 21 // jig relay output, pulled up: low while the relay conducts
 
 #define AUTO_RELEASE_US 2000000u // a press longer than this means the host died
 #define CAL_CYCLES 1000u
