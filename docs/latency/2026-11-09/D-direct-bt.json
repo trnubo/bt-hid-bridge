@@ -1,0 +1,51 @@
+{
+  "date": "2026-11-09T10:03:38",
+  "kernel": "6.19.10-300.fc44.x86_64",
+  "bluez": "bluetoothctl: 5.86",
+  "bridge": "",
+  "rig": "latency-rig 0.1.0 (aa021d5)",
+  "calibration": {
+    "relay": "key",
+    "rig": "latency-rig 0.1.0 (aa021d5)",
+    "cycles": 1000,
+    "timeouts": 0,
+    "t_on_us": {
+      "n": 1000,
+      "median": 48.0,
+      "p95": 49.0,
+      "p99": 49.0,
+      "max": 68,
+      "min": 45,
+      "mean": 47.818,
+      "sd": 1.0945657011226297
+    },
+    "t_off_us": {
+      "n": 1000,
+      "median": 206.0,
+      "p95": 207.0,
+      "p99": 207.0,
+      "max": 207,
+      "min": 205,
+      "mean": 206.174,
+      "sd": 0.3819291424726187
+    }
+  },
+  "mode": "active",
+  "timing": {
+    "gap_ms": [
+      150,
+      400
+    ],
+    "hold_ms": [
+      40,
+      100
+    ],
+    "miss_ns": 500000000
+  },
+  "paths": [
+    "D"
+  ],
+  "kbd_name": "K10",
+  "key": 186,
+  "note": "direct BlueZ baseline, K10 slot 1, laptop internal BT"
+}

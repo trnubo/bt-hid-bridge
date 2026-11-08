@@ -19,6 +19,8 @@ bonds and settings in flash, reconnect, LED push; on top of M2's pipeline).
 | `external/` | Submodules: `pico-sdk` (pinned to 2.2.0), `unity` (v2.6.1) |
 | `tools/udev/` | udev rules for non-root picotool / bridgectl access |
 | `docs/hw-tests/` | Manual hardware test checklists, one per milestone |
+| `rig/`, `tools/latency/` | Latency test rig firmware and the `latency` measurement tool ([LATENCY.md](LATENCY.md)) |
+| `docs/latency/` | Latency results (raw data, one folder per session) |
 
 ## Setup (Fedora)
 
@@ -199,6 +201,38 @@ UART0 on GP0 (TX) / GP1 (RX), 115200 8N1. With the Raspberry Pi Debug Probe:
 ```bash
 picocom -b 115200 /dev/ttyACM0
 ```
+
+## Latency
+
+Measured on 2026-11-09 with the relay rig described in
+[LATENCY.md](LATENCY.md): a Pico closes a solid-state relay across a key
+switch of a Keychron K10 Pro, and the PC timestamps the key event in the
+kernel. 1000 presses per path, each accurate to about ±0.2 ms. Raw data and
+setup: [docs/latency/2026-11-09/](docs/latency/2026-11-09/).
+
+| Path | Press median | p95 | p99 | Release median | p95 | p99 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Wired USB-C | 15.2 ms | 22.9 | 23.6 | 13.6 ms | 22.3 | 23.3 |
+| PC's own Bluetooth | 25.9 ms | 35.2 | 38.0 | 25.4 ms | 35.7 | 37.9 |
+| Through the bridge | 26.4 ms | 34.7 | 37.7 | 25.9 ms | 35.9 | 38.5 |
+| Bridge, with a BLE mouse also active | 26.8 ms | 35.9 | 39.8 | 26.3 ms | 36.1 | 40.4 |
+
+- **The bridge performs like a direct Bluetooth connection.** Bridge minus
+  PC Bluetooth, median: press +0.45 ms (95% CI −0.61 to +1.74), release
+  +0.50 ms (−1.09 to +1.55). Neither is distinguishable from zero, and the
+  tails match. We consider this acceptable for a Bluetooth bridge.
+- **The ~11 ms over wired is the Bluetooth link itself**, and the PC's own
+  Bluetooth pays it too.
+- **A second, busy device costs little.** With the Dell Mouse moving
+  throughout, the K10's median rose by +0.35 ms (CI −0.87 to +1.48) on press
+  and +0.20 ms on release; p99 rose by about 2 ms (a handful of samples, so
+  not established). Nothing was dropped; the bridge's main loop went from 5%
+  to 22% busy, and its longest pass from 2.4 to 5.6 ms.
+- **The K10 itself is the slowest part, even wired.** Wired latency spans
+  about 5 to 24 ms in two clusters, on every path. The USB link polls at
+  1 ms, so this is inside the keyboard: probably a ~5 ms debounce plus its
+  main loop being busy (likely the RGB backlight updates). Not tested yet:
+  a wired run with the backlight off.
 
 ## USB IDs
 
