@@ -62,7 +62,7 @@ def event(t_ns: int, typ: int, code: int, value: int) -> bytes:
 
 
 class FakeKeyboard:
-    """A pipe standing in for an event node: rig presses become F24 events
+    """A pipe standing in for an event node: rig presses become F16 events
     `delay_ns` later (kernel timestamp), unless `drop` says to miss."""
 
     def __init__(self, delay_ns: int = 3_000_000, drop=lambda press: False):
@@ -74,7 +74,7 @@ class FakeKeyboard:
         if self.drop(press):
             return
         t = time.monotonic_ns() + self.delay_ns
-        os.write(self.w, event(t, inputdev.EV_KEY, inputdev.KEY_F24, 1 if press else 0) +
+        os.write(self.w, event(t, inputdev.EV_KEY, inputdev.KEY_F16, 1 if press else 0) +
                  event(t, 0, 0, 0))
 
     def watch(self):

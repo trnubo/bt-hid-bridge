@@ -31,8 +31,8 @@ def test_paths_select_the_right_nodes(tmp_path):
 
 
 def test_parse_events():
-    data = event(1_500_000_000, 1, 194, 1) + event(1_500_001_000, 0, 0, 0)
-    assert inputdev.parse_events(data) == [(1_500_000_000, 1, 194, 1), (1_500_001_000, 0, 0, 0)]
+    data = event(1_500_000_000, 1, 186, 1) + event(1_500_001_000, 0, 0, 0)
+    assert inputdev.parse_events(data) == [(1_500_000_000, 1, 186, 1), (1_500_001_000, 0, 0, 0)]
 
 
 def test_watch_sets_clock_and_grab_and_waits():
@@ -43,10 +43,10 @@ def test_watch_sets_clock_and_grab_and_waits():
                               ioctl=lambda fd, req, arg: calls.append((req, arg)))
     assert calls == [(inputdev.EVIOCSCLOCKID, struct.pack("i", 1)), (inputdev.EVIOCGRAB, 1)]
     now = time.monotonic_ns() // 1000 * 1000  # events carry microseconds
-    os.write(w, event(now, 1, 30, 1) + event(now + 1000, 1, 194, 2) + event(now + 2000, 1, 194, 1))
+    os.write(w, event(now, 1, 30, 1) + event(now + 1000, 1, 186, 2) + event(now + 2000, 1, 186, 1))
     assert watch.wait(1, now + 10**9) == now + 2000  # other key and auto-repeat skipped
     assert watch.wait(0, time.monotonic_ns() + 20_000_000) is None
-    os.write(w, event(now, 1, 194, 0))
+    os.write(w, event(now, 1, 186, 0))
     watch.drain()
     assert watch.wait(0, time.monotonic_ns() + 20_000_000) is None  # drained
     watch.close()

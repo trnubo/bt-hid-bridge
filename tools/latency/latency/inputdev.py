@@ -15,7 +15,7 @@ EVIOCGRAB = 0x40044590      # _IOW('E', 0x90, int)
 EVIOCSCLOCKID = 0x400445A0  # _IOW('E', 0xa0, int)
 CLOCK_MONOTONIC = 1
 EV_KEY = 1
-KEY_F24 = 194
+KEY_F16 = 186
 BUS_USB = 0x03
 BUS_BLUETOOTH = 0x05
 
@@ -73,7 +73,7 @@ def parse_events(data: bytes) -> list:
 class KeyWatch:
     """Grabbed event nodes, timestamps on CLOCK_MONOTONIC."""
 
-    def __init__(self, nodes: list, key: int = KEY_F24, opener=os.open, ioctl=fcntl.ioctl,
+    def __init__(self, nodes: list, key: int = KEY_F16, opener=os.open, ioctl=fcntl.ioctl,
                  clock=time.monotonic_ns):
         self.key = key
         self._ioctl, self._clock = ioctl, clock

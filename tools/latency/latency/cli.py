@@ -158,7 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
     pn.add_argument("--block", type=int, default=200, help="samples per path before switching")
     pn.add_argument("--cal", help="relay calibration JSON for the key relay")
     pn.add_argument("--kbd-name", default="K10")
-    pn.add_argument("--key", type=int, default=inputdev.KEY_F24, help="key code (default F24)")
+    pn.add_argument("--key", type=int, default=inputdev.KEY_F16, help="key code (default F16)")
     pn.add_argument("--note", default="", help="conditions: distance, battery, Wi-Fi, ...")
     pn.add_argument("--out", default="latency-data")
     pn.set_defaults(fn=cmd_run)

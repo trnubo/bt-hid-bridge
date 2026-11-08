@@ -64,7 +64,7 @@ The command round trip (`t_ack − t_send`) is typically 1–2 ms with a full-sp
 
 ### 3.1 Choose and remap the test key
 
-- Pick one key and remap it in VIA / Keychron Launcher to **F24**. This changes only the keymap, not the firmware. F24 does nothing on most systems, so test presses have no side effects.
+- Pick one key and remap it in VIA / Keychron Launcher to **F16** (Linux key code 186). This changes only the keymap, not the firmware. F16 is bound to nothing by default on this Fedora/GNOME setup (xkb names it XF86Launch7, which GNOME leaves unbound), so test presses have no side effects; `latency run --key` takes another code if needed.
 - The script also grabs the input device exclusively (`EVIOCGRAB`), so no other program sees the test events.
 
 ### 3.2 Connect the relay into the socket
@@ -156,7 +156,7 @@ Python 3 with `python-evdev` and `pyserial`.
 
 1. Wait a random gap (see §7).
 2. `t_send = monotonic_ns()`; write `P`; read `K`; `t_ack = monotonic_ns()`.
-3. Read events until the F24 key-down (value 1) arrives; use its kernel timestamp as `t_event`. Ignore auto-repeat (value 2) and other keys.
+3. Read events until the F16 key-down (value 1) arrives; use its kernel timestamp as `t_event`. Ignore auto-repeat (value 2) and other keys.
 4. Hold for a random 40–100 ms (well above the keyboard's debounce, below the host's auto-repeat delay).
 5. Same procedure with `R`, waiting for key-up (value 0).
 6. If no event arrives within 500 ms, record a **miss**, release the key, and continue. Misses are results, not errors.
