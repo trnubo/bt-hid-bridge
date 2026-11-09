@@ -107,8 +107,8 @@ static void test_name_control_characters_removed(void) {
     bonds_upsert(&b, A, BT_ATYPE_CLASSIC, 0x540, "Evil\x1b[2J\x07Kbd\x7f\t\xc2\x9b" "31m");
     TEST_ASSERT_EQUAL_STRING("Evil[2JKbd31m", bonds_find(&b, A)->name);
     // Other UTF-8 is kept, including U+00A0..U+00FF (C2 A0.., C3 ..).
-    bonds_upsert(&b, A, BT_ATYPE_CLASSIC, 0, "variley\xe2\x80\x99s \xc2\xa0Magic\xc3\xa9");
-    TEST_ASSERT_EQUAL_STRING("variley\xe2\x80\x99s \xc2\xa0Magic\xc3\xa9", bonds_find(&b, A)->name);
+    bonds_upsert(&b, A, BT_ATYPE_CLASSIC, 0, "Alex\xe2\x80\x99s \xc2\xa0Magic\xc3\xa9");
+    TEST_ASSERT_EQUAL_STRING("Alex\xe2\x80\x99s \xc2\xa0Magic\xc3\xa9", bonds_find(&b, A)->name);
     char out[8];
     TEST_ASSERT_EQUAL_size_t(7, bt_name_clean(out, sizeof out, "\x1b" "abcdefghij", 11));
     TEST_ASSERT_EQUAL_STRING("abcdefg", out);

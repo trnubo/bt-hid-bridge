@@ -1,6 +1,6 @@
 // A fake bridge behind navigator.hid, so the page can be rendered without
 // hardware (web/tests/preview.html, for layout work and screenshots). It
-// answers the requests the page makes with data like the M11 test bridge's.
+// answers the requests the page makes with sample data (made-up addresses).
 import * as P from "../js/proto.js";
 
 const enc = new TextEncoder();
@@ -15,16 +15,16 @@ const settings = { force_6kro: 0, classic_supervision_ms: 2000, ble_supervision_
 // [addr, atype, class, flags, slot, battery, age, security, key size, mm, name]
 const K = P.SEC.KNOWN;
 const devices = [
-  ["70f0870326d0", 0, 0x002540, 0x01 | 0x02 | 0x04 | 0x08 | 0x20 | 0x40, 2, 45, 2100, K, 16, 0, "variley’s Magic Keyboa"],
-  ["484baaeb5780", 0, 0x002580, 0x01 | 0x02 | 0x10, 0, 98, 2160, K, 16, 0x82, "variley’s Magic Mouse"],
-  ["fa784f067e63", 2, 0x03c2, 0x01 | 0x02 | 0x10, 1, 100, 2160, K, 16, 0, "Dell Mouse"],
-  ["6c930868d281", 0, 0x002540, 0, 0xff, 0xff, 0xffff, K, 0, 0, "Keychron K10 Pro"],
+  ["a4c1380a1b2c", 0, 0x002540, 0x01 | 0x02 | 0x04 | 0x08 | 0x20 | 0x40, 2, 45, 2100, K, 16, 0, "Alex’s Magic Keyboard"],
+  ["a4c1380a3d4e", 0, 0x002580, 0x01 | 0x02 | 0x10, 0, 98, 2160, K, 16, 0x82, "Alex’s Magic Mouse"],
+  ["f2a1b4c5d6e7", 2, 0x03c2, 0x01 | 0x02 | 0x10, 1, 100, 2160, K, 16, 0, "Dell Mouse"],
+  ["dc2c26112233", 0, 0x002540, 0, 0xff, 0xff, 0xffff, K, 0, 0, "Keychron K10 Pro"],
 ];
 
 function reply(cmd, payload) {
   switch (cmd) {
     case P.CMD.GET_INFO:
-      return [10, 0, 11, 0, ...u16(7), ...pad("2d595a5-dirty", 20), ...pad("pico2_w", 16),
+      return [10, 0, 11, 0, ...u16(7), ...pad("b5dd80a", 20), ...pad("pico2_w", 16),
         1, 6, 2, 1, 1, 0, ...u16(0), ...u16(0x2310)];
     case P.CMD.GET_STATUS: {
       const words = [3725, 18200, 17950, 0, 412, 690, 0, 0, 0x10000, 2, 0, 0];

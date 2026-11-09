@@ -87,6 +87,8 @@ for (;;) {
 
 ### 4.3 Repository layout
 
+The original plan; the layout as built is in DEVELOPMENT.md.
+
 ```
 firmware/
   CMakeLists.txt
@@ -190,8 +192,8 @@ picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
 
 `--vid 0` (with no `--pid`) is required: picotool only auto-detects Raspberry Pi's own PIDs, and `--vid 0` makes it accept any device exposing the reset interface, then follow it into BOOTSEL by serial number. `--vid 0x2E8A --pid <ours>` does not work, because picotool also applies that filter to the BOOTSEL device after the reboot. In `picotool reboot`, `-u` must come before the device-selection options. Add `--ser <serial>` when several Picos are attached.
 
-- Build option `BRIDGE_ENABLE_RESET_IFACE`, default ON.
-- Linux needs a udev rule for non-root picotool access; Windows needs the WinUSB driver bound to this interface (e.g. via Zadig). Document both in the README.
+- Build option `BRIDGE_ENABLE_RESET_IFACE`, default ON (since M10: ON in Debug builds only).
+- Linux needs a udev rule for non-root picotool access; Windows needs the WinUSB driver bound to this interface (e.g. via Zadig). Document both (DEVELOPMENT.md).
 - Bonds and settings live in a reserved flash region that firmware loads don't touch; verify in M3 that bonds survive an update. Never run `picotool erase` in the normal workflow.
 - The config protocol's `REBOOT_BOOTSEL` stays as a second route.
 
@@ -210,7 +212,7 @@ picotool reboot -u -f --vid 0                         # just reboot into BOOTSEL
 - IO capability **DisplayOnly** (Classic SSP and BLE SM), bonding on, Secure Connections allowed:
   - Keyboard KeyboardOnly → passkey entry. Emit a `PAIRING_PASSKEY` event with the 6-digit code for the CLI/web page to display.
   - Keyboard NoInputNoOutput → Just Works.
-  - Legacy PIN request → answer `0000` and emit an event telling the user to type `0000` + Enter.
+  - Legacy PIN request → answer `0000` and emit an event telling the user to type `0000` + Enter. (Superseded in M10: legacy PIN only when PAIR allows it, with a random 6-digit PIN.)
 - Only HID devices are accepted. Reject other connection attempts.
 
 ### 6.3 HID data
@@ -376,7 +378,7 @@ Each milestone ends with: CI green, `docs/hw-tests/Mx.md` written, human hardwar
 - Never invent a level: only what the device reports, with when it was last reported.
 - **Acceptance:** the Apple Magic Keyboard (Classic) and a BLE device show battery levels in the CLI and the web page that match what macOS or the device itself reports, within a few percent; a device without battery reporting shows "unknown".
 - Also in M8 (added after M7 started):
-  - **Investigate renaming Apple devices.** Done: docs/investigations/M8-apple.md; the human decided not to build the bridge-side alias (cosmetic; if ever built, it must say it applies to this bridge and pairing only). Apple keyboards and mice carry the name the last Mac gave them (e.g. "variley's Magic Keyboard"). Find out whether the device's own name can be changed without a Mac (macOS does it over Bluetooth; how is to be determined), and otherwise offer a name stored on the bridge (an alias in the bond record, shown by the CLI and web page). Report findings and a recommendation before building.
+  - **Investigate renaming Apple devices.** Done: docs/investigations/M8-apple.md; the human decided not to build the bridge-side alias (cosmetic; if ever built, it must say it applies to this bridge and pairing only). Apple keyboards and mice carry the name the last Mac gave them (e.g. "Alex's Magic Keyboard"). Find out whether the device's own name can be changed without a Mac (macOS does it over Bluetooth; how is to be determined), and otherwise offer a name stored on the bridge (an alias in the bond record, shown by the CLI and web page). Report findings and a recommendation before building.
   - **Investigate Magic Mouse gestures.** Done: docs/investigations/M8-apple.md; phase 1 is M9. Without its multitouch mode the Magic Mouse only moves and clicks (M6). Linux's hid-magicmouse enables that mode with a feature report and turns the touch reports into scrolling (and more). Find out what it takes on the bridge (enable report, touch report layout, scroll from touch motion, momentum), how it maps onto the USB mouse (wheel/pan, possibly high-resolution scroll, see Deferred in §2), and its cost; recommend scope before building.
   - **Test the Keychron K10 Pro's media keys** in report protocol (M6 couldn't: it was in use elsewhere). Unlike Apple keyboards it sends real consumer usages (QMK-style descriptor, likely an NKRO bitmap too), so it exercises the non-Apple media path from a Classic keyboard. Record its descriptor and results in docs/hw-tests.
 

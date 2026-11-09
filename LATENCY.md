@@ -1,5 +1,7 @@
 # LATENCY: End-to-end latency test rig (Option 1)
 
+Results: [docs/latency/](docs/latency/) (first session 2026-11-09, summarised in the README).
+
 Test plan for measuring keypress-to-host latency of the same keyboard over three paths, so the bridge's added latency can be isolated:
 
 | Path | Keyboard connection | Host sees |

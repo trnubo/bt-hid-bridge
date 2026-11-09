@@ -26,7 +26,7 @@ states lost to queue overflow.
 Changes from 2: Bluetooth commands 0x20-0x24 and events 0x02-0x05; Status
 gained `bt_state` and `pairing_state` (57 bytes).
 Changes from 1: INJECT (0x10); Status gained `wakeups`, `boot_protocol_sets`
-and `devices`. Used by `bridgectl` and (from M7) the WebHID page, over USB
+and `devices`. Used by `bridgectl` and the WebHID page, over USB
 interface 2 (vendor usage page `0xFF00`, usage `0x01`).
 
 Any change to this file must update `test_vectors.json` in the same commit and

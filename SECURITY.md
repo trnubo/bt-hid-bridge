@@ -65,7 +65,7 @@ The bridge is also a Bluetooth *HID host* that stays connectable at all times (s
 
 ### 5.1 Pairing window
 
-**SEC-8** The bridge is **not bondable and not discoverable** by default. Pairing happens only in a window the user opens explicitly from the config interface (later: WebHID page or button).
+**SEC-8** The bridge is **not bondable and not discoverable** by default. Pairing happens only in a window the user opens explicitly from the config interface (bridgectl or the web page) or the button.
 
 **SEC-9** The window is time-limited (default 60 s), pairs **one** device, and closes immediately on success, failure, cancel or timeout.
 

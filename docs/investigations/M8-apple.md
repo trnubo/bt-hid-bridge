@@ -6,7 +6,7 @@ Date: 2026-11-05.
 ## 1. Renaming Apple devices
 
 Apple keyboards and mice keep the name the last Mac gave them
-("variley's Magic Keyboard"); the bridge reads it with a Remote Name Request
+("Alex's Magic Keyboard"); the bridge reads it with a Remote Name Request
 and stores it in the bond record.
 
 **What macOS does.** System Settings → Bluetooth → (i) → Name writes a new
@@ -29,7 +29,7 @@ risks leaving it in an odd state.
   the web page. Applies to every device, not only Apple's. Small: bonds blob
   gains a flag, one command, CLI and web.
 - The device itself keeps its old name (another host still sees
-  "variley's ..."); renaming it for real is a job for a Mac, or an iPhone/iPad
+  "Alex's ..."); renaming it for real is a job for a Mac, or an iPhone/iPad
   (iOS can't rename either), so the bridge only renames what it shows.
 - Optional, low-risk probe: in a debug session, *read* feature report 0x55
   (GET_REPORT, no write) from both devices and log it. If the name appears

@@ -22,7 +22,10 @@ Setup: Fedora 44, kernel 6.19.10, Dell XPS 13 9370. Rig: the former dev Pico
 left over from when its build directory was configured). Bridge: a fresh Pico
 2 W, Release firmware 0.11.0 at `6c1a68d` (the `git` field in the bridge
 runs' `.json` is authoritative; the free-text note in `B-bridge.json` names a
-later commit by mistake), plugged in through a VL820 USB hub.
+later commit by mistake), plugged in through a VL820 USB hub. That UF2 came from a build directory
+configured before M10, whose cached options kept the picotool reset
+interface on (`build_flags: reset-iface`); otherwise it was a Release build.
+The reset interface is idle USB plumbing and doesn't touch the input path.
 
 Bridge stats over the runs: `dropped 0`, `rate limited 0`, keyboard queue
 max 0 both times. Main loop 5% busy (longest pass 2.4 ms) with the K10 alone;
