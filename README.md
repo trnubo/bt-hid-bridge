@@ -256,6 +256,26 @@ latency rig and open items: **[DEVELOPMENT.md](DEVELOPMENT.md)**.
 
 ## Licensing
 
-No licence has been chosen for this repository yet. BTstack use on Raspberry
-Pi Pico W / Pico 2 W is covered by Raspberry Pi's BTstack licence; keep the
-BTstack licence notices. The USB PID `0xFF01` is a development placeholder.
+The code and documentation in this repository are licensed under the
+[Apache License 2.0](LICENSE).
+
+The firmware is built with libraries that keep their own licences (they are
+git submodules, not copied into this repository):
+
+| Library | Licence |
+| --- | --- |
+| [pico-sdk](https://github.com/raspberrypi/pico-sdk) | BSD 3-Clause |
+| [TinyUSB](https://github.com/hathach/tinyusb) | MIT |
+| [BTstack](https://github.com/bluekitchen/btstack) | BlueKitchen's non-commercial licence, plus Raspberry Pi's licence (`pico_btstack/LICENSE.RP` in the SDK) allowing any use on Raspberry Pi products such as the Pico 2 W |
+| [cyw43-driver](https://github.com/georgerobotics/cyw43-driver) | Use only with Raspberry Pi microcontrollers (`LICENSE.RP`) |
+| [Unity](https://github.com/ThrowTheSwitch/Unity) (tests only) | MIT |
+
+So a built `bridge.uf2` may only be used on Raspberry Pi hardware, which is
+the only place it runs anyway, and anyone redistributing it must include
+those libraries' copyright notices. The tools use
+[hidapi](https://github.com/libusb/hidapi) (BSD licence option) and,
+optionally, matplotlib.
+
+QMK (GPL) and Linux's hid-magicmouse (GPL) were used as design references
+only: the behaviour was reimplemented, not copied. The USB PID `0xFF01` is a
+development placeholder.

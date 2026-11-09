@@ -269,5 +269,6 @@ public release, and update `tools/udev/60-bt-hid-bridge.rules` with it.
 - **Deferred by decision:** high-resolution scroll (SPEC §2), strict security
   mode, post-pairing quarantine, bond encryption at rest, MITM-protected
   pairing requests (SPEC M11).
-- **Before a public release:** a real USB PID, and a licence file (BTstack's
-  Raspberry Pi licence notices must be kept).
+- **Before a public release:** a real USB PID. A UF2 handed out (e.g. on a
+  GitHub release) must come with the BTstack, cyw43-driver, pico-sdk and
+  TinyUSB copyright notices (README, Licensing).
