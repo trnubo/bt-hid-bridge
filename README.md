@@ -53,8 +53,11 @@ small USB stick instead of re-pairing.
   picked; pairing, forgetting and firmware updates need a press of the
   bridge's button, so software on the computer can't take it over; full
   128-bit keys only; each pairing shown with its real strength; repeated
-  failed attempts are backed off; no keystrokes in logs. See
-  [SECURITY.md](SECURITY.md).
+  failed attempts are backed off; no keystrokes in logs. The focus is
+  attacks over the air and from software on the computer, **not physical
+  access**: pairing keys are stored unencrypted in the Pico's flash and the
+  firmware isn't signed (no secure boot), so anyone holding the bridge can
+  read its keys or load other firmware. See [SECURITY.md](SECURITY.md).
 - **Three ways to manage it:** a [web page](https://trnubo.github.io/bt-hid-bridge/)
   (WebHID, nothing to install), the `bridgectl` command-line tool, or the
   bridge's own button when no computer is to hand.
@@ -202,8 +205,11 @@ each accurate to about ±0.2 ms. Raw data:
   PC Bluetooth, median: press +0.45 ms (95% CI −0.61 to +1.74), release
   +0.50 ms (−1.09 to +1.55). Neither is distinguishable from zero, and the
   tails match: acceptable for a Bluetooth bridge.
-- **The ~11 ms over wired is the Bluetooth link itself**, which the PC's own
-  Bluetooth pays too.
+- **Going wireless costs about 11 ms, wherever the keyboard connects.** The
+  wired median is 15 ms; both Bluetooth paths are about 26 ms. The extra
+  time is spent getting the key press from the keyboard to the receiver over
+  Bluetooth (the keyboard's Bluetooth handling and the radio's timing), so
+  the PC's own Bluetooth pays it just as the bridge does.
 - **A second, busy device costs little.** With a BLE mouse moving throughout,
   the keyboard's median rose by +0.35 ms (CI −0.87 to +1.48) on press and
   +0.20 ms on release; p99 rose by about 2 ms (a handful of samples, so not
