@@ -1,6 +1,7 @@
 // web/js/proto.js against protocol/test_vectors.json (as the C and Python tests).
 import * as L from "../js/linksec.js";
 import * as P from "../js/proto.js";
+import * as R from "../js/readme.js";
 
 const failures = [];
 let count = 0;
@@ -160,10 +161,35 @@ function run(V) {
   check("log gap", b.lost === 2);
 }
 
+// The README renderer (js/readme.js).
+function runReadme() {
+  const base = new URL("https://example.org/site/README.md");
+  const html = (md) => R.renderMarkdown(md, base);
+  check("md heading id", html("### 3. Linux only: allow access") ===
+    '<h3 id="3-linux-only-allow-access">3. Linux only: allow access</h3>');
+  check("md escapes", html("a <b> & `<i>`") === "<p>a &lt;b&gt; &amp; <code>&lt;i&gt;</code></p>");
+  check("md bold italic", html("**x** and *y*") === "<p><strong>x</strong> and <em>y</em></p>");
+  check("md repo link", html("[s](SPEC.md#x)") ===
+    `<p><a href="${R.REPO_URL}/blob/main/SPEC.md#x">s</a></p>`);
+  check("md dir link", html("[d](docs/latency/)") ===
+    `<p><a href="${R.REPO_URL}/tree/main/docs/latency/">d</a></p>`);
+  check("md anchor link", html("[l](#latency)") === '<p><a href="#latency">l</a></p>');
+  check("md autolink", html("<https://a.b/c>") === '<p><a href="https://a.b/c">https://a.b/c</a></p>');
+  check("md raw html src", html('<p><img src="docs/i.svg"></p>') ===
+    '<p><img src="https://example.org/site/docs/i.svg"></p>');
+  check("md list", html("- a\n  b\n- c") === "<ul><li>a b</li><li>c</li></ul>");
+  check("md ordered", html("1. a\n2. b") === "<ol><li>a</li><li>b</li></ol>");
+  check("md table", html("| a | b |\n| --- | --- |\n| 1 | `2` |").includes(
+    "<thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td><code>2</code></td></tr>"));
+  check("md code block", html("```bash\nx < y\n```") === "<pre><code>x &lt; y</code></pre>");
+  check("md quote", html("> **q**\n> r") === "<blockquote><p><strong>q</strong>\nr</p></blockquote>");
+}
+
 const out = document.getElementById("result");
 try {
   const V = await (await fetch("../../protocol/test_vectors.json")).json();
   run(V);
+  runReadme();
   out.textContent = failures.length ? `FAIL ${failures.length}/${count}\n${failures.join("\n")}`
     : `PASS ${count}`;
 } catch (e) {

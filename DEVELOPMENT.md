@@ -210,18 +210,22 @@ can't use dynamic `import()` (it never completes): use static imports.
 
 ### Publishing the page (gh-pages)
 
-The `gh-pages` branch holds just the page (`index.html`, `style.css`, `js/`,
-and an empty `.nojekyll`), served by GitHub Pages at
+The `gh-pages` branch holds the page (`index.html`, `style.css`, `js/`), the
+README and `docs/images/` (shown on the page while no bridge is connected),
+`LICENSE` and an empty `.nojekyll`. GitHub Pages serves it at
 <https://trnubo.github.io/bt-hid-bridge/> once Pages is enabled for that
 branch (Settings → Pages → Deploy from a branch → `gh-pages`, `/`). To
-update it after changing `web/`:
+update it after changing `web/` or the README, commit them, then:
 
 ```bash
-git worktree add /tmp/gh-pages gh-pages
-rsync -a --delete --exclude .git --exclude .nojekyll --exclude tests web/ /tmp/gh-pages/
-git -C /tmp/gh-pages add -A && git -C /tmp/gh-pages commit -m "Web page from main $(git rev-parse --short HEAD)"
-git -C /tmp/gh-pages push origin gh-pages && git worktree remove /tmp/gh-pages
+scripts/publish-pages.sh && git push origin gh-pages
 ```
+
+To see the README on the page locally, serve the repository root rather than
+`web/` (`python3 -m http.server 8000`, then open
+<http://localhost:8000/web/>): the page looks for `README.md` beside itself,
+then one level up. Relative links in the README point at the repository on
+GitHub, since only the README and its images are published with the page.
 
 The page talks to the bridge only through the browser's WebHID; it has no
 server side and sends nothing anywhere.
