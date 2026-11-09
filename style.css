@@ -176,3 +176,22 @@ ul.howto li { position: relative; padding-left: 1.4rem; }
 .led-fast { animation: blink 0.125s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0.15; } }
 @media (prefers-reduced-motion: reduce) { .led-slow, .led-fast { animation: none; } }
+
+/* The README, shown while no bridge is connected (js/readme.js). */
+.readme { line-height: 1.55; overflow-wrap: anywhere; }
+.readme h1 { font-size: 1.6rem; margin: 0.6em 0 0.4em; }
+.readme h2 { font-size: 1.3rem; margin: 1.6em 0 0.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--line); }
+.readme h3 { font-size: 1.08rem; margin: 1.3em 0 0.4em; }
+.readme img { max-width: 100%; height: auto; border-radius: 6px; }
+.readme pre { background: var(--code-bg); padding: 10px 12px; border-radius: 6px; overflow-x: auto; }
+.readme pre code { background: none; padding: 0; white-space: pre; }
+.readme blockquote { margin: 1em 0; padding: 0.1em 1em; border-left: 4px solid var(--accent); background: var(--code-bg); border-radius: 0 6px 6px 0; }
+.readme ul, .readme ol { padding-left: 1.4em; }
+.readme li { margin: 0.25em 0; }
+.readme .md-table { overflow-x: auto; margin: 1em 0; }
+.readme table { border-collapse: collapse; font-size: 0.92rem; }
+.readme th, .readme td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.readme th { background: var(--code-bg); }
+.readme a { color: var(--accent); }
+.card a { color: var(--accent); }
+.readme td:first-child { white-space: nowrap; }

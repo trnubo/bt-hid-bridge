@@ -4,10 +4,14 @@
 import * as P from "./proto.js";
 import { Client, grantedDevice, hidSupported, requestDevice } from "./client.js";
 import { busLabel, deviceItem, el } from "./devices.js";
+import { loadReadme } from "./readme.js";
 
 const $ = (id) => document.getElementById(id);
 const LOG_MAX_LINES = 3000;
 const STATUS_POLL_MS = 2000;
+// Set by Disconnect, cleared by Connect: a page reload or a replugged bridge
+// then doesn't connect by itself (the browser keeps the permission anyway).
+const STAY_DISCONNECTED = "bhb.stayDisconnected";
 
 let client = null;
 let connecting = false; // WebHID fires "connect" once per USB interface
@@ -21,6 +25,25 @@ let pairTarget = null; // address hex being paired from this page
 
 function show(id, on) {
   $(id).hidden = !on;
+}
+
+// Browser storage can be missing or refuse (private windows, blocked sites).
+function stayDisconnected(value) {
+  try {
+    if (value === undefined) return localStorage.getItem(STAY_DISCONNECTED) === "1";
+    if (value) localStorage.setItem(STAY_DISCONNECTED, "1");
+    else localStorage.removeItem(STAY_DISCONNECTED);
+  } catch {
+    // keep going without it
+  }
+  return false;
+}
+
+// The connect help and the README, shown while no bridge is in use.
+function showWelcome(on) {
+  show("intro", on && hidSupported());
+  show("readme", on && $("readme").childElementCount > 0);
+  show("app", !on);
 }
 
 function showError(err) {
@@ -73,8 +96,7 @@ async function connect(device) {
   $("conn-state").className = "pill pill-on";
   show("connect", false);
   show("disconnect", true);
-  show("intro", false);
-  show("app", true);
+  showWelcome(false);
   logAsm = new P.LogAssembler();
   await act(async () => {
     await refreshInfo();
@@ -96,22 +118,26 @@ function disconnected() {
   show("disconnect", false);
   show("scan-stop", false);
   $("scan").disabled = false;
-  addLog(1, "[bridge disconnected; it reconnects here by itself when it comes back]");
+  addLog(1, stayDisconnected() ? "[disconnected; press Connect to use the bridge again]"
+    : "[bridge disconnected; it reconnects here by itself when it comes back]");
 }
 
 async function userConnect() {
+  stayDisconnected(false);
   await act(async () => connect(await requestDevice()));
 }
 
 async function userDisconnect() {
   const c = client;
+  stayDisconnected(true);
   disconnected();
+  showWelcome(true);
   if (c) await c.close().catch(() => {});
 }
 
 // A bridge already granted to this page comes back (e.g. after a restart).
 async function autoConnect() {
-  if (client || connecting) return;
+  if (client || connecting || stayDisconnected()) return;
   connecting = true;
   try {
     const d = await grantedDevice();
@@ -442,6 +468,7 @@ async function factoryReset() {
 // --- start ----------------------------------------------------------------------
 
 function init() {
+  loadReadme($("readme")).then(() => { if (!client) showWelcome(true); });
   if (!hidSupported()) {
     show("unsupported", true);
     show("intro", false);
